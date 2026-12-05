@@ -1,9 +1,7 @@
-// SQLite schema. JSON columns hold structured values (uses, permissions, media plan).
-// Subscription and credit tables are added in step 6, after the Stripe credits decision.
+// Postgres schema (Neon in production, PGlite locally and in tests). JSON values are stored as
+// text; timestamps as ISO strings. Every statement is idempotent so it can run on each deploy.
 
 export const SCHEMA = `
-PRAGMA foreign_keys = ON;
-
 CREATE TABLE IF NOT EXISTS composers (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -19,7 +17,7 @@ CREATE TABLE IF NOT EXISTS tracks (
   tags_json TEXT NOT NULL,
   bpm INTEGER NOT NULL,
   duration_sec INTEGER NOT NULL,
-  file_path TEXT NOT NULL
+  file_path TEXT NOT NULL -- storage pathname, e.g. tracks/trk_x.wav
 );
 
 -- media_plan_text is what the user pasted; media_plan_json holds the uses the user confirmed.
@@ -46,6 +44,7 @@ CREATE TABLE IF NOT EXISTS orders (
   status TEXT NOT NULL CHECK (status IN ('draft', 'pending_human', 'offered', 'accepted', 'paid', 'released', 'cancelled')),
   uses_json TEXT NOT NULL,
   duration_months INTEGER NOT NULL,
+  start_date TEXT,
   exclusive INTEGER NOT NULL DEFAULT 0,
   political INTEGER NOT NULL DEFAULT 0,
   buyer_name TEXT,
@@ -59,6 +58,10 @@ CREATE TABLE IF NOT EXISTS orders (
   terms_locked_at TEXT,
   buyer_approved_at TEXT,
   stripe_checkout_session_id TEXT UNIQUE,
+  stripe_customer_id TEXT,
+  stripe_payment_intent_id TEXT,
+  amount_paid_cents INTEGER,
+  currency_paid TEXT,
   paid_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -77,7 +80,7 @@ CREATE TABLE IF NOT EXISTS licences (
 
 -- Every price and its reason.
 CREATE TABLE IF NOT EXISTS price_log (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   order_id TEXT NOT NULL REFERENCES orders(id),
   price_cents INTEGER NOT NULL,
   reason TEXT NOT NULL,
@@ -87,7 +90,7 @@ CREATE TABLE IF NOT EXISTS price_log (
 
 -- Releases, refusals and other events worth auditing.
 CREATE TABLE IF NOT EXISTS event_log (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   order_id TEXT REFERENCES orders(id),
   kind TEXT NOT NULL,
   detail_json TEXT NOT NULL,
@@ -96,22 +99,23 @@ CREATE TABLE IF NOT EXISTS event_log (
 
 -- What the buyer and the negotiation agent said, for display. Agents hand over through the order record, not this.
 CREATE TABLE IF NOT EXISTS negotiation_messages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   order_id TEXT NOT NULL REFERENCES orders(id),
   role TEXT NOT NULL CHECK (role IN ('buyer', 'agent')),
   content TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
 
--- An agency (the paying customer for subscriptions). Matched to projects by name.
+-- An agency (the paying customer for subscriptions). Matched to projects by name, case-insensitively.
 CREATE TABLE IF NOT EXISTS agencies (
   id TEXT PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT NOT NULL,
   stripe_customer_id TEXT UNIQUE,
   billing_name TEXT,
   billing_address_json TEXT,
   created_at TEXT NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS agencies_name_lower ON agencies (lower(name));
 
 -- Mirror of Stripe subscriptions, updated only from verified webhooks.
 CREATE TABLE IF NOT EXISTS subscriptions (
@@ -125,7 +129,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 -- Licence credits: append-only. Balance = SUM(delta). source is unique, so a paid invoice
 -- grants once and an order spends at most once.
 CREATE TABLE IF NOT EXISTS credit_ledger (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   agency_id TEXT NOT NULL REFERENCES agencies(id),
   delta INTEGER NOT NULL,
   reason TEXT NOT NULL,
@@ -135,7 +139,7 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
 );
 
 CREATE TABLE IF NOT EXISTS account_messages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id SERIAL PRIMARY KEY,
   agency_id TEXT NOT NULL REFERENCES agencies(id),
   role TEXT NOT NULL CHECK (role IN ('user', 'agent')),
   content TEXT NOT NULL,

@@ -39,8 +39,8 @@ export function discoveryTools(db: DB, projectId: string, state: { lines: MediaP
       name: "read_project",
       description: "Read this project: name, agency, brief, the media plan text the user supplied, and the attached video file name.",
       schema: z.object({}),
-      run: () => {
-        const p = getProject(db, projectId)!;
+      run: async () => {
+        const p = (await getProject(db, projectId))!;
         return {
           name: p.name,
           agency: p.agencyName,
@@ -59,10 +59,10 @@ export function discoveryTools(db: DB, projectId: string, state: { lines: MediaP
         keywords: z.array(z.string()).describe("Mood or style words from the brief"),
         uses: z.array(useSchema).describe("Uses to check composer permission against"),
       }),
-      run: ({ keywords, uses }) => {
-        const composers = new Map(listComposers(db).map((c) => [c.id, c]));
+      run: async ({ keywords, uses }) => {
+        const composers = new Map((await listComposers(db)).map((c) => [c.id, c]));
         const words = keywords.map((k) => k.toLowerCase());
-        return listTracks(db)
+        return (await listTracks(db))
           .map((t) => {
             const c = composers.get(t.composerId)!;
             const haystack = [t.title, t.mood, ...t.tags].join(" ").toLowerCase();
@@ -102,8 +102,8 @@ export function discoveryTools(db: DB, projectId: string, state: { lines: MediaP
       name: "shortlist_tracks",
       description: "Save up to 3 shortlisted tracks, each with a one-sentence reason. Replaces any earlier shortlist.",
       schema: z.object({ picks: z.array(z.object({ trackId: z.string(), reason: z.string() })).max(3) }),
-      run: ({ picks }) => {
-        const ids = new Set(listTracks(db).map((t) => t.id));
+      run: async ({ picks }) => {
+        const ids = new Set((await listTracks(db)).map((t) => t.id));
         const unknown = picks.filter((p) => !ids.has(p.trackId));
         if (unknown.length) throw new Error(`Unknown track: ${unknown.map((p) => p.trackId).join(", ")}`);
         state.shortlist = picks;
@@ -113,8 +113,9 @@ export function discoveryTools(db: DB, projectId: string, state: { lines: MediaP
   ];
 }
 
-export async function runDiscovery(projectId: string, db: DB = getDb()): Promise<DiscoveryResult> {
-  const project = getProject(db, projectId);
+export async function runDiscovery(projectId: string, dbIn?: DB): Promise<DiscoveryResult> {
+  const db = dbIn ?? (await getDb());
+  const project = await getProject(db, projectId);
   if (!project) throw new Error("Project not found");
   const state = { lines: [] as MediaPlanLine[], notes: [] as string[], shortlist: [] as DiscoveryResult["shortlist"] };
 
@@ -132,8 +133,8 @@ export async function runDiscovery(projectId: string, db: DB = getDb()): Promise
     summary: result.text,
     ranAt: now(),
   };
-  saveDiscovery(db, projectId, discovery);
-  logEvent(db, null, "discovery_run", { projectId, trace: result.trace, stopReason: result.stopReason });
+  await saveDiscovery(db, projectId, discovery);
+  await logEvent(db, null, "discovery_run", { projectId, trace: result.trace, stopReason: result.stopReason });
   return discovery;
 }
 
@@ -149,8 +150,9 @@ You do not decide what is covered; plain code compares the uses with the licence
 Finish with one or two plain sentences for the user: the uses you found and any notes.`;
 
 // Re-extracts uses after the media plan changed. Keeps the earlier shortlist.
-export async function runUseExtraction(projectId: string, db: DB = getDb()): Promise<DiscoveryResult> {
-  const project = getProject(db, projectId);
+export async function runUseExtraction(projectId: string, dbIn?: DB): Promise<DiscoveryResult> {
+  const db = dbIn ?? (await getDb());
+  const project = await getProject(db, projectId);
   if (!project) throw new Error("Project not found");
   const state = { lines: [] as MediaPlanLine[], notes: [] as string[], shortlist: project.discovery?.shortlist ?? [] };
   const tools = discoveryTools(db, projectId, state).filter((t) => t.name === "read_project" || t.name === "propose_uses");
@@ -163,7 +165,7 @@ export async function runUseExtraction(projectId: string, db: DB = getDb()): Pro
   });
 
   const discovery: DiscoveryResult = { proposedLines: state.lines, notes: state.notes, shortlist: state.shortlist, summary: result.text, ranAt: now() };
-  saveDiscovery(db, projectId, discovery);
-  logEvent(db, null, "use_extraction_run", { projectId, trace: result.trace, stopReason: result.stopReason });
+  await saveDiscovery(db, projectId, discovery);
+  await logEvent(db, null, "use_extraction_run", { projectId, trace: result.trace, stopReason: result.stopReason });
   return discovery;
 }

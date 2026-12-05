@@ -5,15 +5,17 @@
   "type": "module",
   "scripts": {
     "dev": "next dev -p 4242",
-    "build": "next build",
+    "build": "tsx scripts/setup.ts --vercel-only && next build",
     "start": "next start -p 4242",
-    "seed": "tsx scripts/seed.ts",
+    "seed": "tsx scripts/setup.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
-    "better-sqlite3": "^13.2.0",
+    "@electric-sql/pglite": "^0.5.17",
+    "@neondatabase/serverless": "^1.2.1",
+    "@vercel/blob": "^2.9.0",
     "next": "^16.5.0",
     "pdf-lib": "^1.17.1",
     "react": "^19.3.1",
@@ -22,12 +24,16 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@vercel/cli-config": {
+      "zod": "$zod"
+    }
   }
 }

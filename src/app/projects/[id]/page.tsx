@@ -14,6 +14,8 @@ import { SubmitButton, UsesEditor } from "../../components";
 import { Crumbs, PageHeader, StatusPill, Step, Timeline, UseChips, type StepState } from "../../ui";
 
 export const dynamic = "force-dynamic";
+// Agent calls (discovery, negotiation, account) can take a minute; give server actions room.
+export const maxDuration = 120;
 
 export default async function ProjectPage({
   params,
@@ -24,13 +26,13 @@ export default async function ProjectPage({
 }) {
   const { id } = await params;
   const { error } = await searchParams;
-  const db = getDb();
-  const project = getProject(db, id);
+  const db = await getDb();
+  const project = await getProject(db, id);
   if (!project) notFound();
 
-  const tracks = new Map(listTracks(db).map((t) => [t.id, t]));
-  const composers = new Map(listComposers(db).map((c) => [c.id, c]));
-  const orders = listOrdersForProject(db, id);
+  const tracks = new Map((await listTracks(db)).map((t) => [t.id, t]));
+  const composers = new Map((await listComposers(db)).map((c) => [c.id, c]));
+  const orders = await listOrdersForProject(db, id);
   const d = project.discovery;
   const confirmed = project.mediaPlanConfirmedAt ? project.mediaPlan : null;
   const uses = confirmed ? usesFromLines(confirmed) : [];
@@ -42,8 +44,8 @@ export default async function ProjectPage({
   }
   // A proposal newer than the confirmed list waits for the user to confirm it.
   const pending = !!d?.proposedLines.length && (!project.mediaPlanConfirmedAt || d.ranAt > project.mediaPlanConfirmedAt);
-  const licences = listLicencesForProject(db, id);
-  const coverageReports = checkCoverage(db, id);
+  const licences = await listLicencesForProject(db, id);
+  const coverageReports = await checkCoverage(db, id);
   const totalGaps = coverageReports.reduce((n, r) => n + r.gaps, 0);
 
   // Plain-code check: does the composer's permission cover every confirmed use?
@@ -378,7 +380,7 @@ export default async function ProjectPage({
             <h3>Media plan</h3>
             <p className="pre small muted">{project.mediaPlanText || "Empty"}</p>
             <h3>Video</h3>
-            <p className="small">{project.videoPath ? project.videoPath.split("/").pop()?.replace(/^prj_[a-z0-9]+-/, "") : <span className="muted">None attached</span>}</p>
+            <p className="small">{project.videoPath ? project.videoPath.split("/").pop()?.replace(/^prj_[a-z0-9]+-/, "").replace(/-[A-Za-z0-9]{20,}(\.\w+)$/, "$1") : <span className="muted">None attached</span>}</p>
             {confirmed && (
               <>
                 <h3>Confirmed uses</h3>

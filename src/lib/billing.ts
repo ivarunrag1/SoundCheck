@@ -28,12 +28,12 @@ async function ensureCustomer(db: DB, stripe: Stripe, order: Order): Promise<str
     },
     { idempotencyKey: `customer-${order.id}` },
   );
-  db.prepare("UPDATE orders SET stripe_customer_id = ?, updated_at = ? WHERE id = ?").run(customer.id, now(), order.id);
+  await db.run("UPDATE orders SET stripe_customer_id = $1, updated_at = $2 WHERE id = $3", [customer.id, now(), order.id]);
   return customer.id;
 }
 
 export async function startCheckout(db: DB, stripe: Stripe, orderId: string, baseUrl: string): Promise<string> {
-  const order = getOrder(db, orderId);
+  const order = await getOrder(db, orderId);
   if (!order) throw new Error("Order not found");
   const billable = checkBillable(order);
   if (!billable.ok) throw new NotBillableError(billable.problems);
@@ -48,7 +48,7 @@ export async function startCheckout(db: DB, stripe: Stripe, orderId: string, bas
   }
 
   const customer = await ensureCustomer(db, stripe, order);
-  const track = getTrack(db, order.trackId)!;
+  const track = (await getTrack(db, order.trackId))!;
   const metadata = { order_id: order.id, terms_hash: order.termsHash! };
   const session = await stripe.checkout.sessions.create(
     {
@@ -78,8 +78,8 @@ export async function startCheckout(db: DB, stripe: Stripe, orderId: string, bas
     { idempotencyKey: `checkout-${order.id}-${order.termsHash!.slice(0, 16)}${replacing ? `-after-${replacing}` : ""}` },
   );
 
-  db.prepare("UPDATE orders SET stripe_checkout_session_id = ?, updated_at = ? WHERE id = ?").run(session.id, now(), order.id);
-  logEvent(db, order.id, "checkout_started", { sessionId: session.id, amount: order.priceCents, replacing: replacing || null });
+  await db.run("UPDATE orders SET stripe_checkout_session_id = $1, updated_at = $2 WHERE id = $3", [session.id, now(), order.id]);
+  await logEvent(db, order.id, "checkout_started", { sessionId: session.id, amount: order.priceCents, replacing: replacing || null });
   if (!session.url) throw new Error("Stripe did not return a Checkout URL");
   return session.url;
 }
@@ -87,9 +87,9 @@ export async function startCheckout(db: DB, stripe: Stripe, orderId: string, bas
 // Starts Checkout for the agency subscription. India export rules for recurring services:
 // the Customer carries the agency's name and billing address, and the plan describes the service.
 export async function startSubscriptionCheckout(db: DB, stripe: Stripe, agencyId: string, baseUrl: string): Promise<string> {
-  const agency = getAgency(db, agencyId);
+  const agency = await getAgency(db, agencyId);
   if (!agency) throw new Error("Agency not found");
-  if (activeSubscription(db, agency.id)) throw new Error("This agency already has an active subscription");
+  if (await activeSubscription(db, agency.id)) throw new Error("This agency already has an active subscription");
   if (!agency.billingName || !agency.billingAddress) throw new Error("Add the agency's billing name and address first");
   const addrErr = validateBillingAddress(agency.billingAddress);
   if (addrErr) throw new Error(addrErr);
@@ -107,7 +107,7 @@ export async function startSubscriptionCheckout(db: DB, stripe: Stripe, agencyId
         { idempotencyKey: `agency-customer-${agency.id}` },
       )
     ).id;
-    setAgencyCustomer(db, agency.id, customer);
+    await setAgencyCustomer(db, agency.id, customer);
   }
 
   const price = await ensurePlanPrice(stripe);
@@ -127,7 +127,7 @@ export async function startSubscriptionCheckout(db: DB, stripe: Stripe, agencyId
     // Ten-minute window so a double click opens the same session.
     { idempotencyKey: `subscribe-${agency.id}-${Math.floor(Date.now() / 600_000)}` },
   );
-  logEvent(db, null, "subscription_checkout_started", { agencyId: agency.id, sessionId: session.id });
+  await logEvent(db, null, "subscription_checkout_started", { agencyId: agency.id, sessionId: session.id });
   if (!session.url) throw new Error("Stripe did not return a Checkout URL");
   return session.url;
 }

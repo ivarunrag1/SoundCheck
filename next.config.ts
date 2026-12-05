@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["better-sqlite3"],
-  // Campaign videos are uploaded through a server action.
+  // PGlite (local dev and tests) ships WebAssembly that must not be bundled.
+  serverExternalPackages: ["@electric-sql/pglite"],
+  // Local video uploads go through a server action; on Vercel they go straight to Blob.
   experimental: { serverActions: { bodySizeLimit: "100mb" } },
 };
 

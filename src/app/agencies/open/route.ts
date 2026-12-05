@@ -7,5 +7,5 @@ import { getDb } from "@/lib/db";
 export async function GET(req: Request) {
   const name = new URL(req.url).searchParams.get("name")?.trim();
   if (!name) return new Response("Missing agency name", { status: 400 });
-  redirect(`/agencies/${getOrCreateAgency(getDb(), name).id}`);
+  redirect(`/agencies/${(await getOrCreateAgency(await getDb(), name)).id}`);
 }

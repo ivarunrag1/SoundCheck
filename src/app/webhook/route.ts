@@ -19,8 +19,8 @@ export async function POST(req: Request) {
     return new Response("Invalid signature", { status: 400 });
   }
 
-  const db = getDb();
-  const { result, release } = processStripeEvent(db, event);
+  const db = await getDb();
+  const { result, release } = await processStripeEvent(db, event);
   console.log(`Webhook ${event.type} ${event.id}: ${result.outcome}`);
   if (release?.ok) {
     await ensureCertificate(db, release.licence.id).catch((err) => console.error("Certificate failed:", err));

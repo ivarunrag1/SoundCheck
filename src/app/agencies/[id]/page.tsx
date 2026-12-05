@@ -15,6 +15,8 @@ import { Linkified } from "../../linkify";
 import { Crumbs, PageHeader, Stat } from "../../ui";
 
 export const dynamic = "force-dynamic";
+// Agent calls (discovery, negotiation, account) can take a minute; give server actions room.
+export const maxDuration = 120;
 
 export default async function AgencyPage({
   params,
@@ -25,17 +27,19 @@ export default async function AgencyPage({
 }) {
   const { id } = await params;
   const { error, subscribed } = await searchParams;
-  const db = getDb();
-  const agency = getAgency(db, id);
+  const db = await getDb();
+  const agency = await getAgency(db, id);
   if (!agency) notFound();
-  const sub = activeSubscription(db, agency.id);
-  const lastSub = listSubscriptions(db, agency.id)[0];
-  const balance = creditBalance(db, agency.id);
-  const ledger = listLedger(db, agency.id);
-  const messages = listAccountMessages(db, agency.id);
-  const projects = listProjects(db).filter((p) => p.agencyName.toLowerCase() === agency.name.toLowerCase());
-  const licenceCount = projects.reduce((n, p) => n + listLicencesForProject(db, p.id).length, 0);
-  const gaps = projects.reduce((n, p) => n + checkCoverage(db, p.id).reduce((m, r) => m + r.gaps, 0), 0);
+  const sub = await activeSubscription(db, agency.id);
+  const lastSub = (await listSubscriptions(db, agency.id))[0];
+  const balance = await creditBalance(db, agency.id);
+  const ledger = await listLedger(db, agency.id);
+  const messages = await listAccountMessages(db, agency.id);
+  const projects = (await listProjects(db)).filter((p) => p.agencyName.toLowerCase() === agency.name.toLowerCase());
+  const licencesByProject = await Promise.all(projects.map((p) => listLicencesForProject(db, p.id)));
+  const licenceCount = licencesByProject.reduce((n, l) => n + l.length, 0);
+  const coverage = await Promise.all(projects.map((p) => checkCoverage(db, p.id)));
+  const gaps = coverage.reduce((n, reports) => n + reports.reduce((m, r) => m + r.gaps, 0), 0);
   const a = agency.billingAddress;
 
   return (
@@ -84,11 +88,11 @@ export default async function AgencyPage({
                 <h2>Campaigns</h2>
               </div>
               <ul className="campaign-grid">
-                {projects.map((p) => (
+                {projects.map((p, i) => (
                   <li key={p.id}>
                     <Link href={`/projects/${p.id}`} className="campaign-card">
                       <strong>{p.name}</strong>
-                      <span className="hint">{listLicencesForProject(db, p.id).length} licence(s)</span>
+                      <span className="hint">{licencesByProject[i].length} licence(s)</span>
                     </Link>
                   </li>
                 ))}

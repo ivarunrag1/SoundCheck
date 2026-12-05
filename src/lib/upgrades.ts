@@ -17,8 +17,8 @@ export interface UpgradeResult {
   skipped: { line: MediaPlanLine; reason: string }[]; // gaps the composer does not permit
 }
 
-export function createUpgradeOrder(db: DB, projectId: string, trackId: string): UpgradeResult {
-  const report = checkCoverage(db, projectId).find((r) => r.trackId === trackId);
+export async function createUpgradeOrder(db: DB, projectId: string, trackId: string): Promise<UpgradeResult> {
+  const report = (await checkCoverage(db, projectId)).find((r) => r.trackId === trackId);
   if (!report) throw new Error("No licence for this track in this campaign");
   const gaps = report.lines.filter((l) => !l.covered && l.gap);
   if (gaps.length === 0) throw new Error("Every use is already covered");
@@ -30,14 +30,14 @@ export function createUpgradeOrder(db: DB, projectId: string, trackId: string): 
   const uses = usesFromLines(gapLines);
   const startDate = gapLines.map((l) => l.startDate).sort()[0];
   const durationMonths = durationForLines(gapLines);
-  const orders = listOrdersForProject(db, projectId);
+  const orders = await listOrdersForProject(db, projectId);
 
   // Do not create a second upgrade for the same gaps while one is still open.
   const open = orders.find((o) => o.kind === "upgrade" && o.trackId === trackId && OPEN.has(o.status) && sameUses(o.uses, uses));
   if (open) return { order: open, existing: true, skipped };
 
   const parent = orders.filter((o) => o.trackId === trackId && o.status === "released").at(-1);
-  const order = createDraftOrder(
+  const order = await createDraftOrder(
     db,
     { projectId, trackId, uses, durationMonths, startDate, kind: "upgrade", parentOrderId: parent?.id ?? null },
     "coverage_check",

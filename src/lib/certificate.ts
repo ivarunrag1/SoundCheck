@@ -1,16 +1,14 @@
 // Licence certificate as a PDF. Built from the licence record only, so it can be regenerated
 // at any time and always says exactly what was issued.
 
-import fs from "node:fs";
-import path from "node:path";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { getComposer, getTrack, type DB } from "./db";
 import { getOrder } from "./orders";
 import { PRICE_TABLE, dollars } from "./pricing";
 import { getProject } from "./projects";
 import { getLicence, licencePeriod, setCertificatePath } from "./release";
+import { getFile, putFile } from "./storage";
 
-const CERT_DIR = path.join(process.cwd(), "storage", "certificates");
 
 // The standard PDF fonts only cover Latin-1; replace anything else.
 function latin1(s: string): string {
@@ -31,12 +29,12 @@ function formatDate(iso: string): string {
 }
 
 export async function buildCertificate(db: DB, licenceId: string): Promise<Uint8Array> {
-  const licence = getLicence(db, licenceId);
+  const licence = await getLicence(db, licenceId);
   if (!licence) throw new Error("Licence not found");
-  const order = getOrder(db, licence.orderId)!;
-  const project = getProject(db, licence.projectId)!;
-  const track = getTrack(db, licence.trackId)!;
-  const composer = getComposer(db, track.composerId)!;
+  const order = (await getOrder(db, licence.orderId))!;
+  const project = (await getProject(db, licence.projectId))!;
+  const track = (await getTrack(db, licence.trackId))!;
+  const composer = (await getComposer(db, track.composerId))!;
   const period = licencePeriod(licence, licence.issuedAt.slice(0, 10));
   const a = order.billingAddress!;
 
@@ -156,16 +154,15 @@ export async function buildCertificate(db: DB, licenceId: string): Promise<Uint8
   return pdf.save();
 }
 
-// Returns the certificate file path, generating it if missing.
-export async function ensureCertificate(db: DB, licenceId: string): Promise<string> {
-  const licence = getLicence(db, licenceId);
+// Returns the stored certificate PDF, generating and storing it the first time.
+export async function ensureCertificate(db: DB, licenceId: string): Promise<Uint8Array> {
+  const licence = await getLicence(db, licenceId);
   if (!licence) throw new Error("Licence not found");
-  const rel = path.join("storage", "certificates", `${licence.id}.pdf`);
-  const abs = path.join(CERT_DIR, `${licence.id}.pdf`);
-  if (!fs.existsSync(abs)) {
-    fs.mkdirSync(CERT_DIR, { recursive: true });
-    fs.writeFileSync(abs, await buildCertificate(db, licenceId));
-  }
-  if (licence.certificatePath !== rel) setCertificatePath(db, licence.id, rel);
-  return abs;
+  const pathname = `certificates/${licence.id}.pdf`;
+  const stored = await getFile(pathname);
+  if (stored) return stored;
+  const pdf = await buildCertificate(db, licenceId);
+  await putFile(pathname, pdf, "application/pdf");
+  if (licence.certificatePath !== pathname) await setCertificatePath(db, licence.id, pathname);
+  return pdf;
 }

@@ -34,11 +34,11 @@ export function negotiationTools(db: DB, orderId: string): AgentTool[] {
       name: "get_order",
       description: "Read this order record, its quote and the agency's repeat status.",
       schema: z.object({}),
-      run: () => {
-        const o = getOrder(db, orderId)!;
-        const track = getTrack(db, o.trackId)!;
-        const composer = getComposer(db, track.composerId)!;
-        const project = getProject(db, o.projectId)!;
+      run: async () => {
+        const o = (await getOrder(db, orderId))!;
+        const track = (await getTrack(db, o.trackId))!;
+        const composer = (await getComposer(db, track.composerId))!;
+        const project = (await getProject(db, o.projectId))!;
         const q = quoteForOrder(o);
         return {
           order: {
@@ -62,7 +62,7 @@ export function negotiationTools(db: DB, orderId: string): AgentTool[] {
             humanReasons: q.humanReasons,
             breakdown: q.reasons,
           },
-          repeatAgency: isRepeatAgency(db, project.agencyName),
+          repeatAgency: await isRepeatAgency(db, project.agencyName),
           composerPermits: composer.permission.channels,
         };
       },
@@ -71,8 +71,8 @@ export function negotiationTools(db: DB, orderId: string): AgentTool[] {
       name: "offer_terms",
       description: "Offer a price, in US cents, for this order with a short reason. Refused if it breaks the price rules.",
       schema: z.object({ priceCents: z.number().int(), reason: z.string() }),
-      run: ({ priceCents, reason }) => {
-        const r = offerTerms(db, orderId, priceCents, reason, "negotiation_agent");
+      run: async ({ priceCents, reason }) => {
+        const r = await offerTerms(db, orderId, priceCents, reason, "negotiation_agent");
         if (!r.ok) throw new Error(r.reason);
         return { offered: dollars(r.order.priceCents!), status: r.order.status };
       },
@@ -87,10 +87,10 @@ export function negotiationTools(db: DB, orderId: string): AgentTool[] {
         exclusive: z.boolean(),
         political: z.boolean(),
       }),
-      run: ({ uses, durationMonths, exclusive, political }) => {
-        const parent = getOrder(db, orderId)!;
+      run: async ({ uses, durationMonths, exclusive, political }) => {
+        const parent = (await getOrder(db, orderId))!;
         const kind = parent.status === "paid" || parent.status === "released" ? "upgrade" : "one_off";
-        const o = createDraftOrder(
+        const o = await createDraftOrder(
           db,
           {
             projectId: parent.projectId,
@@ -117,14 +117,15 @@ export function negotiationTools(db: DB, orderId: string): AgentTool[] {
   ];
 }
 
-export async function runNegotiationTurn(orderId: string, buyerMessage: string, db: DB = getDb()): Promise<string> {
-  if (!getOrder(db, orderId)) throw new Error("Order not found");
+export async function runNegotiationTurn(orderId: string, buyerMessage: string, dbIn?: DB): Promise<string> {
+  const db = dbIn ?? (await getDb());
+  if (!(await getOrder(db, orderId))) throw new Error("Order not found");
   const text = buyerMessage.trim();
   if (!text) throw new Error("Message is empty");
-  addMessage(db, orderId, "buyer", text);
+  await addMessage(db, orderId, "buyer", text);
 
   // Rebuild the conversation from text turns only. The order record, not this history, is the source of truth.
-  const history: Anthropic.Beta.BetaMessageParam[] = listMessages(db, orderId).map((m) => ({
+  const history: Anthropic.Beta.BetaMessageParam[] = (await listMessages(db, orderId)).map((m) => ({
     role: m.role === "buyer" ? "user" : "assistant",
     content: m.content,
   }));
@@ -132,7 +133,7 @@ export async function runNegotiationTurn(orderId: string, buyerMessage: string, 
 
   const result = await runAgent({ system: SYSTEM, tools: negotiationTools(db, orderId), messages: history, effort: "medium" });
   const reply = result.text || "I've updated the order.";
-  addMessage(db, orderId, "agent", reply);
-  logEvent(db, orderId, "negotiation_turn", { trace: result.trace, stopReason: result.stopReason });
+  await addMessage(db, orderId, "agent", reply);
+  await logEvent(db, orderId, "negotiation_turn", { trace: result.trace, stopReason: result.stopReason });
   return reply;
 }

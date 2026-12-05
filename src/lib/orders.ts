@@ -75,15 +75,19 @@ function fromRow(r: OrderRow): Order {
   };
 }
 
-export function getOrder(db: DB, id: string): Order | null {
-  const r = db.prepare("SELECT * FROM orders WHERE id = ?").get(id) as OrderRow | undefined;
+export async function getOrder(db: DB, id: string): Promise<Order | null> {
+  const r = await db.one<OrderRow>("SELECT * FROM orders WHERE id = $1", [id]);
   return r ? fromRow(r) : null;
 }
 
-export function listOrdersForProject(db: DB, projectId: string): Order[] {
-  return (db.prepare("SELECT * FROM orders WHERE project_id = ? ORDER BY created_at").all(projectId) as OrderRow[]).map(
-    fromRow,
-  );
+// Reads the order and locks its row until the transaction ends, so concurrent writers wait.
+export async function getOrderForUpdate(db: DB, id: string): Promise<Order | null> {
+  const r = await db.one<OrderRow>("SELECT * FROM orders WHERE id = $1 FOR UPDATE", [id]);
+  return r ? fromRow(r) : null;
+}
+
+export async function listOrdersForProject(db: DB, projectId: string): Promise<Order[]> {
+  return (await db.query<OrderRow>("SELECT * FROM orders WHERE project_id = $1 ORDER BY created_at, id", [projectId])).map(fromRow);
 }
 
 export function quoteForOrder(o: Pick<Order, "uses" | "durationMonths" | "exclusive" | "political">): Quote {
@@ -91,9 +95,9 @@ export function quoteForOrder(o: Pick<Order, "uses" | "durationMonths" | "exclus
 }
 
 // The service description sent to Stripe and printed on the certificate.
-export function describe(db: DB, trackId: string, uses: Use[], durationMonths: number, exclusive: boolean): string {
-  const track = getTrack(db, trackId)!;
-  const composer = getComposer(db, track.composerId)!;
+export async function describe(db: DB, trackId: string, uses: Use[], durationMonths: number, exclusive: boolean): Promise<string> {
+  const track = (await getTrack(db, trackId))!;
+  const composer = (await getComposer(db, track.composerId))!;
   const useText = uses.map((u) => `${PRICE_TABLE[u.channel].label} (${u.territory})`).join(", ");
   return (
     `Music synchronisation licence: "${track.title}" by ${composer.name}. ` +
@@ -114,12 +118,12 @@ export interface DraftInput {
 }
 
 // Creates a draft order. Fails if the composer's permission does not cover every use.
-export function createDraftOrder(db: DB, input: DraftInput, actor: string): Order {
-  const project = getProject(db, input.projectId);
+export async function createDraftOrder(db: DB, input: DraftInput, actor: string): Promise<Order> {
+  const project = await getProject(db, input.projectId);
   if (!project) throw new Error("Project not found");
-  const track = getTrack(db, input.trackId);
+  const track = await getTrack(db, input.trackId);
   if (!track) throw new Error("Track not found");
-  const composer = getComposer(db, track.composerId)!;
+  const composer = (await getComposer(db, track.composerId))!;
   if (input.uses.length === 0) throw new Error("An order needs at least one use");
   const flags = { exclusive: !!input.exclusive, political: !!input.political };
   for (const use of input.uses) {
@@ -131,11 +135,12 @@ export function createDraftOrder(db: DB, input: DraftInput, actor: string): Orde
   const id = newId("ord");
   const t = now();
   const startDate = input.startDate && input.startDate > t.slice(0, 10) ? input.startDate : t.slice(0, 10);
-  db.prepare(
+  const description = await describe(db, input.trackId, input.uses, input.durationMonths, flags.exclusive);
+  await db.run(
     `INSERT INTO orders (id, project_id, track_id, parent_order_id, kind, status, uses_json, duration_months, start_date,
        exclusive, political, description, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+    [
     id,
     input.projectId,
     input.trackId,
@@ -147,19 +152,20 @@ export function createDraftOrder(db: DB, input: DraftInput, actor: string): Orde
     startDate,
     flags.exclusive ? 1 : 0,
     flags.political ? 1 : 0,
-    describe(db, input.trackId, input.uses, input.durationMonths, flags.exclusive),
+    description,
     t,
     t,
+    ],
   );
-  logEvent(db, id, "order_created", { actor, uses: input.uses, durationMonths: input.durationMonths, humanReasons: q.humanReasons });
-  return getOrder(db, id)!;
+  await logEvent(db, id, "order_created", { actor, uses: input.uses, durationMonths: input.durationMonths, humanReasons: q.humanReasons });
+  return (await getOrder(db, id))!;
 }
 
 export type OfferResult = { ok: true; order: Order } | { ok: false; reason: string };
 
 // Only the negotiation agent's offer_terms tool calls this.
-export function offerTerms(db: DB, orderId: string, priceCents: number, reason: string, actor: string): OfferResult {
-  const order = getOrder(db, orderId);
+export async function offerTerms(db: DB, orderId: string, priceCents: number, reason: string, actor: string): Promise<OfferResult> {
+  const order = await getOrder(db, orderId);
   if (!order) return { ok: false, reason: "Order not found" };
   if (order.termsLockedAt) return { ok: false, reason: "Terms are locked: the buyer has already accepted. A change needs a new order." };
   if (order.status !== "draft" && order.status !== "offered") return { ok: false, reason: `Order is ${order.status}; it cannot be priced` };
@@ -167,37 +173,40 @@ export function offerTerms(db: DB, orderId: string, priceCents: number, reason: 
   const q = quoteForOrder(order);
   // TV, film, exclusive and political orders are priced only by a person, before and after approval.
   if (q.requiresHuman) return { ok: false, reason: "This order needs human approval; it cannot be priced automatically." };
-  const project = getProject(db, order.projectId)!;
-  const repeat = isRepeatAgency(db, project.agencyName);
+  const project = (await getProject(db, order.projectId))!;
+  const repeat = await isRepeatAgency(db, project.agencyName);
   const check = checkOfferPrice(q, priceCents, { repeatCustomer: repeat });
   if (!check.ok) {
-    logEvent(db, orderId, "offer_rejected", { actor, priceCents, reason: check.reason });
+    await logEvent(db, orderId, "offer_rejected", { actor, priceCents, reason: check.reason });
     return { ok: false, reason: check.reason };
   }
 
   const fullReason = `${reason.trim() || "Offer"} | ${q.reasons.join("; ")}${repeat ? " | repeat agency" : ""}`;
-  db.transaction(() => {
-    db.prepare("UPDATE orders SET price_cents = ?, price_reason = ?, status = 'offered', updated_at = ? WHERE id = ?").run(
-      priceCents,
-      fullReason,
-      now(),
-      orderId,
+  const updated = await db.tx(async (t) => {
+    // Re-check the state in the same statement, so acceptance in between cannot be overwritten.
+    const n = await t.run(
+      `UPDATE orders SET price_cents = $1, price_reason = $2, status = 'offered', updated_at = $3
+       WHERE id = $4 AND status IN ('draft', 'offered') AND terms_locked_at IS NULL`,
+      [priceCents, fullReason, now(), orderId],
     );
-    db.prepare("INSERT INTO price_log (order_id, price_cents, reason, actor, created_at) VALUES (?, ?, ?, ?, ?)").run(
+    if (n === 0) return false;
+    await t.run("INSERT INTO price_log (order_id, price_cents, reason, actor, created_at) VALUES ($1, $2, $3, $4, $5)", [
       orderId,
       priceCents,
       fullReason,
       actor,
       now(),
-    );
-  })();
-  return { ok: true, order: getOrder(db, orderId)! };
+    ]);
+    return true;
+  });
+  if (!updated) return { ok: false, reason: "The order changed while pricing it. Please try again." };
+  return { ok: true, order: (await getOrder(db, orderId))! };
 }
 
 // A person acting for the composer approves a human-only order (TV, film, exclusive, political)
 // at a price within the composer's limits. The buyer still accepts and pays as usual.
-export function approveByHuman(db: DB, orderId: string, priceCents: number, approver: string, note: string): OfferResult {
-  const order = getOrder(db, orderId);
+export async function approveByHuman(db: DB, orderId: string, priceCents: number, approver: string, note: string): Promise<OfferResult> {
+  const order = await getOrder(db, orderId);
   if (!order) return { ok: false, reason: "Order not found" };
   if (order.status !== "pending_human") return { ok: false, reason: `Order is ${order.status}, not waiting for approval` };
   if (!approver.trim()) return { ok: false, reason: "Approver name is required" };
@@ -207,22 +216,35 @@ export function approveByHuman(db: DB, orderId: string, priceCents: number, appr
   }
   const actor = `human:${approver.trim()}`;
   const reason = `Approved by the composer's representative (${approver.trim()})${note.trim() ? `: ${note.trim()}` : ""} | ${q.reasons.join("; ")}`;
-  db.transaction(() => {
-    db.prepare("UPDATE orders SET price_cents = ?, price_reason = ?, status = 'offered', updated_at = ? WHERE id = ?").run(priceCents, reason, now(), orderId);
-    db.prepare("INSERT INTO price_log (order_id, price_cents, reason, actor, created_at) VALUES (?, ?, ?, ?, ?)").run(orderId, priceCents, reason, actor, now());
-    logEvent(db, orderId, "human_approved", { approver: approver.trim(), priceCents, note });
-  })();
-  return { ok: true, order: getOrder(db, orderId)! };
+  const updated = await db.tx(async (t) => {
+    const n = await t.run(
+      "UPDATE orders SET price_cents = $1, price_reason = $2, status = 'offered', updated_at = $3 WHERE id = $4 AND status = 'pending_human'",
+      [priceCents, reason, now(), orderId],
+    );
+    if (n === 0) return false;
+    await t.run("INSERT INTO price_log (order_id, price_cents, reason, actor, created_at) VALUES ($1, $2, $3, $4, $5)", [
+      orderId,
+      priceCents,
+      reason,
+      actor,
+      now(),
+    ]);
+    await logEvent(t, orderId, "human_approved", { approver: approver.trim(), priceCents, note });
+    return true;
+  });
+  if (!updated) return { ok: false, reason: "The order is no longer waiting for approval" };
+  return { ok: true, order: (await getOrder(db, orderId))! };
 }
 
-export function declineByHuman(db: DB, orderId: string, approver: string, note: string): OfferResult {
-  const order = getOrder(db, orderId);
+export async function declineByHuman(db: DB, orderId: string, approver: string, note: string): Promise<OfferResult> {
+  const order = await getOrder(db, orderId);
   if (!order) return { ok: false, reason: "Order not found" };
   if (order.status !== "pending_human") return { ok: false, reason: `Order is ${order.status}, not waiting for approval` };
   if (!approver.trim()) return { ok: false, reason: "Approver name is required" };
-  db.prepare("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?").run(now(), orderId);
-  logEvent(db, orderId, "human_declined", { approver: approver.trim(), note });
-  return { ok: true, order: getOrder(db, orderId)! };
+  const n = await db.run("UPDATE orders SET status = 'cancelled', updated_at = $1 WHERE id = $2 AND status = 'pending_human'", [now(), orderId]);
+  if (n === 0) return { ok: false, reason: "The order is no longer waiting for approval" };
+  await logEvent(db, orderId, "human_declined", { approver: approver.trim(), note });
+  return { ok: true, order: (await getOrder(db, orderId))! };
 }
 
 export function termsOf(o: Order): OrderTerms {
@@ -261,8 +283,8 @@ export function validateBillingAddress(a: BillingAddress): string | null {
 }
 
 // The buyer accepts the offered price and terms. This locks the terms.
-export function acceptOrder(db: DB, orderId: string, buyerName: string, address: BillingAddress): Order {
-  const order = getOrder(db, orderId);
+export async function acceptOrder(db: DB, orderId: string, buyerName: string, address: BillingAddress): Promise<Order> {
+  const order = await getOrder(db, orderId);
   if (!order) throw new Error("Order not found");
   if (order.status !== "offered" || order.priceCents === null) throw new Error("There is no offer to accept");
   if (!buyerName.trim()) throw new Error("Buyer name is required");
@@ -271,13 +293,16 @@ export function acceptOrder(db: DB, orderId: string, buyerName: string, address:
 
   const t = now();
   const hash = hashTerms(termsOf(order));
-  db.prepare(
-    `UPDATE orders SET status = 'accepted', buyer_name = ?, billing_country = ?, billing_address_json = ?,
-       terms_hash = ?, terms_locked_at = ?, buyer_approved_at = ?, updated_at = ?
-     WHERE id = ? AND status = 'offered'`,
-  ).run(buyerName.trim(), address.country, JSON.stringify(address), hash, t, t, t, orderId);
-  logEvent(db, orderId, "buyer_accepted", { priceCents: order.priceCents, termsHash: hash });
-  return getOrder(db, orderId)!;
+  // The price must still be the one the buyer saw; a re-offer in between makes this a no-op.
+  const n = await db.run(
+    `UPDATE orders SET status = 'accepted', buyer_name = $1, billing_country = $2, billing_address_json = $3,
+       terms_hash = $4, terms_locked_at = $5, buyer_approved_at = $6, updated_at = $7
+     WHERE id = $8 AND status = 'offered' AND price_cents = $9`,
+    [buyerName.trim(), address.country, JSON.stringify(address), hash, t, t, t, orderId, order.priceCents],
+  );
+  if (n === 0) throw new Error("The offer changed. Please review the new price.");
+  await logEvent(db, orderId, "buyer_accepted", { priceCents: order.priceCents, termsHash: hash });
+  return (await getOrder(db, orderId))!;
 }
 
 export type BillableCheck = { ok: true } | { ok: false; problems: string[] };
@@ -306,21 +331,19 @@ export function priceSummary(o: Order): string {
   return o.priceCents === null ? "not priced" : dollars(o.priceCents);
 }
 
-export function listMessages(db: DB, orderId: string): { role: "buyer" | "agent"; content: string; createdAt: string }[] {
-  return (
-    db.prepare("SELECT role, content, created_at FROM negotiation_messages WHERE order_id = ? ORDER BY id").all(orderId) as {
-      role: "buyer" | "agent";
-      content: string;
-      created_at: string;
-    }[]
-  ).map((r) => ({ role: r.role, content: r.content, createdAt: r.created_at }));
+export async function listMessages(db: DB, orderId: string): Promise<{ role: "buyer" | "agent"; content: string; createdAt: string }[]> {
+  const rows = await db.query<{ role: "buyer" | "agent"; content: string; created_at: string }>(
+    "SELECT role, content, created_at FROM negotiation_messages WHERE order_id = $1 ORDER BY id",
+    [orderId],
+  );
+  return rows.map((r) => ({ role: r.role, content: r.content, createdAt: r.created_at }));
 }
 
-export function addMessage(db: DB, orderId: string, role: "buyer" | "agent", content: string): void {
-  db.prepare("INSERT INTO negotiation_messages (order_id, role, content, created_at) VALUES (?, ?, ?, ?)").run(
+export async function addMessage(db: DB, orderId: string, role: "buyer" | "agent", content: string): Promise<void> {
+  await db.run("INSERT INTO negotiation_messages (order_id, role, content, created_at) VALUES ($1, $2, $3, $4)", [
     orderId,
     role,
     content,
     now(),
-  );
+  ]);
 }

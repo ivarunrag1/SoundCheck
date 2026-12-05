@@ -1,6 +1,6 @@
 // Generates a placeholder track: a simple arpeggio over a drone, as 16-bit mono WAV.
 
-import type { ToneRecipe } from "../src/lib/catalogue";
+import type { ToneRecipe } from "./catalogue";
 
 const SAMPLE_RATE = 22050;
 

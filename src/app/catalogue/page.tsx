@@ -6,10 +6,10 @@ import { PageHeader } from "../ui";
 
 export const dynamic = "force-dynamic";
 
-export default function CataloguePage() {
-  const db = getDb();
-  const tracks = listTracks(db);
-  const composers = new Map(listComposers(db).map((c) => [c.id, c]));
+export default async function CataloguePage() {
+  const db = await getDb();
+  const tracks = await listTracks(db);
+  const composers = new Map((await listComposers(db)).map((c) => [c.id, c]));
 
   return (
     <>

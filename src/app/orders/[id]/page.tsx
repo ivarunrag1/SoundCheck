@@ -13,6 +13,8 @@ import { PaymentWatcher, SubmitButton } from "../../components";
 import { Crumbs, KeyValues, PageHeader, StatusPill, Timeline, UseChips } from "../../ui";
 
 export const dynamic = "force-dynamic";
+// Agent calls (discovery, negotiation, account) can take a minute; give server actions room.
+export const maxDuration = 120;
 
 function timeline(order: Order, requiresHuman: boolean): { steps: string[]; current: number } {
   if (order.kind === "credit") {
@@ -77,30 +79,31 @@ export default async function OrderPage({
 }) {
   const { id } = await params;
   const { error, checkout } = await searchParams;
-  const db = getDb();
-  const order = getOrder(db, id);
+  const db = await getDb();
+  const order = await getOrder(db, id);
   if (!order) notFound();
-  const project = getProject(db, order.projectId)!;
-  const track = getTrack(db, order.trackId)!;
-  const composer = getComposer(db, track.composerId)!;
+  const project = (await getProject(db, order.projectId))!;
+  const track = (await getTrack(db, order.trackId))!;
+  const composer = (await getComposer(db, track.composerId))!;
   const q = quoteForOrder(order);
-  const messages = listMessages(db, id);
-  const children = listOrdersForProject(db, project.id).filter((o) => o.parentOrderId === id);
+  const messages = await listMessages(db, id);
+  const children = (await listOrdersForProject(db, project.id)).filter((o) => o.parentOrderId === id);
   const billable = checkBillable(order);
   const canNegotiate = order.status === "draft" || order.status === "offered";
-  const agency: Agency | null = findAgencyByName(db, project.agencyName);
-  const subscribed = agency ? activeSubscription(db, agency.id) : null;
-  const credits = agency ? creditBalance(db, agency.id) : 0;
+  const agency: Agency | null = await findAgencyByName(db, project.agencyName);
+  const subscribed = agency ? await activeSubscription(db, agency.id) : null;
+  const credits = agency ? await creditBalance(db, agency.id) : 0;
   const canUseCredit = canNegotiate && creditCovers(order).ok;
-  const licence = getLicenceForOrder(db, id);
+  const licence = await getLicenceForOrder(db, id);
   const period = licence
     ? licencePeriod(licence, licence.issuedAt.slice(0, 10))
     : order.startDate
       ? { start: order.startDate, end: licenceEndDate(order.startDate, order.durationMonths) }
       : null;
-  const blocked = db
-    .prepare("SELECT detail_json FROM event_log WHERE order_id = ? AND kind = 'release_blocked' ORDER BY id DESC LIMIT 1")
-    .get(id) as { detail_json: string } | undefined;
+  const blocked = await db.one<{ detail_json: string }>(
+    "SELECT detail_json FROM event_log WHERE order_id = $1 AND kind = 'release_blocked' ORDER BY id DESC LIMIT 1",
+    [id],
+  );
   const blockedFailures: string[] = blocked ? JSON.parse(blocked.detail_json).failures : [];
   const tl = timeline(order, q.requiresHuman);
   const agencyLink = `/agencies/open?name=${encodeURIComponent(project.agencyName)}`;

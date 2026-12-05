@@ -104,12 +104,13 @@ STRIPE_WEBHOOK_SECRET=whsec_...    # from `stripe listen --print-secret`
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-Seed the sample catalogue and start the app:
+Start the app:
 
 ```sh
-npm run seed     # 4 fictional composers, 8 generated test-tone tracks
 npm run dev      # http://localhost:4242
 ```
+
+No database to install. Without `DATABASE_URL`, the app runs a local Postgres (PGlite) in `./data/pglite` and keeps audio, videos and certificates in `./storage`. On the first request it creates the tables and loads the sample catalogue: 4 fictional composers and 8 generated test-tone tracks.
 
 In a second terminal, forward sandbox webhooks:
 
@@ -124,10 +125,22 @@ To pay, use test card `4242 4242 4242 4242` with any future date and any CVC. Th
 | Command | What it does |
 |---|---|
 | `npm run dev` | Start the dev server on port 4242 |
-| `npm run seed` | Generate test tones and load the catalogue (safe to rerun) |
+| `npm run seed` | Create tables and load the catalogue (safe to rerun; stop `npm run dev` first when using local PGlite) |
 | `npm test` | Run the test suite |
 | `npm run typecheck` | Type-check without building |
-| `npm run build` / `npm start` | Production build and server |
+| `npm run build` / `npm start` | Production build and server (on Vercel, the build also runs the database setup) |
+
+## Deploy to Vercel
+
+1. **Import the repo** into Vercel. It is a standard Next.js project; no build settings to change.
+2. **Add storage** from the project's **Storage** tab, and connect both to the project:
+   - **Neon** (Postgres). This sets `DATABASE_URL`.
+   - **Blob**, as a **private** store. This sets the Blob credentials. Full tracks and certificates are only served through SoundCheck's own routes, after the licence check.
+3. **Add environment variables** under Settings → Environment Variables: `STRIPE_SECRET_KEY` (test key) and `ANTHROPIC_API_KEY`.
+4. **Create a Stripe webhook endpoint** in the Stripe Dashboard (Developers → Webhooks) pointing at `https://<your-app>.vercel.app/webhook`, with these events: `checkout.session.completed`, `checkout.session.expired`, `invoice.paid`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`. Copy its signing secret into `STRIPE_WEBHOOK_SECRET` on Vercel. It differs from the secret `stripe listen` uses locally.
+5. **Redeploy.** During the build, `scripts/setup.ts` creates the tables in Neon and uploads the catalogue audio to Blob. Both steps are idempotent, so every deploy can run them.
+
+Stripe sends buyers back to the production domain (`VERCEL_PROJECT_PRODUCTION_URL`) unless you set `APP_URL`. Use the production URL for the webhook: preview deployments sit behind Vercel's deployment protection, which blocks Stripe.
 
 ## Demo script
 
@@ -145,7 +158,7 @@ To pay, use test card `4242 4242 4242 4242` with any future date and any CVC. Th
 
 ## Tests
 
-83 tests (Vitest) cover the rules without calling any external API. Webhook tests sign their payloads with the Stripe SDK's test signature helper. The five tests the brief requires:
+87 tests (Vitest) cover the rules without calling any external API. They run against a real Postgres (in-memory PGlite), and webhook tests sign their payloads with the Stripe SDK's test signature helper. The five tests the brief requires:
 
 | Requirement | Where |
 |---|---|
@@ -155,11 +168,11 @@ To pay, use test card `4242 4242 4242 4242` with any future date and any CVC. Th
 | A wrong amount releases nothing | `tests/payments.test.ts`, `tests/release.test.ts` |
 | An uncovered use is flagged | `tests/coverage.test.ts` |
 
-Other tests cover forged and altered webhooks, terms changed after acceptance, composer permission withdrawn, human approval limits, upgrade orders, credit grants and spends, a subscription lapsing between acceptance and release, and each agent's exact tool list.
+Other tests cover forged and altered webhooks, terms changed after acceptance, composer permission withdrawn, human approval limits, upgrade orders, credit grants and spends, a subscription lapsing between acceptance and release, two releases racing for the same order, two orders racing for the last credit, and each agent's exact tool list.
 
 ## Tech stack
 
-Next.js 16 (App Router, server actions) · TypeScript · SQLite via better-sqlite3 · Anthropic API (`claude-opus-5-5`) with a manual tool-use loop and Zod-validated tool inputs · Stripe Node SDK 23 (API `2026-11-18.endive`) · pdf-lib · Vitest.
+Next.js 16 (App Router, server actions) · TypeScript · Postgres: Neon in production, PGlite locally and in tests · Vercel Blob (private) for audio, videos and certificates · Anthropic API (`claude-opus-5-5`) with a manual tool-use loop and Zod-validated tool inputs · Stripe Node SDK 23 (API `2026-11-18.endive`) · pdf-lib · Vitest.
 
 ## Project structure
 
@@ -180,7 +193,10 @@ src/
     upgrades.ts           Gap to upgrade order
     credits.ts  plan.ts   Subscription, credit ledger, plan
     certificate.ts        PDF licence certificate
-scripts/seed.ts           Catalogue and test-tone generator
+    db.ts  schema.ts      Postgres access (Neon or PGlite) and schema
+    storage.ts            Files in Vercel Blob or ./storage
+    seed.ts  tones.ts     Sample catalogue and test-tone generator
+scripts/setup.ts          Creates tables and loads the catalogue (runs in the Vercel build)
 tests/                    Vitest suite
 CLAUDE.md                 Original project brief and build rules
 ```

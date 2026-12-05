@@ -14,13 +14,13 @@ export const dynamic = "force-dynamic";
 
 export default async function LicencePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const db = getDb();
-  const licence = getLicence(db, id);
+  const db = await getDb();
+  const licence = await getLicence(db, id);
   if (!licence) notFound();
-  const order = getOrder(db, licence.orderId)!;
-  const project = getProject(db, licence.projectId)!;
-  const track = getTrack(db, licence.trackId)!;
-  const composer = getComposer(db, track.composerId)!;
+  const order = (await getOrder(db, licence.orderId))!;
+  const project = (await getProject(db, licence.projectId))!;
+  const track = (await getTrack(db, licence.trackId))!;
+  const composer = (await getComposer(db, track.composerId))!;
   const period = licencePeriod(licence, licence.issuedAt.slice(0, 10));
   const today = new Date().toISOString().slice(0, 10);
   const state = today < period.start ? { label: "Starts later", tone: "offered" } : today > period.end ? { label: "Expired", tone: "cancelled" } : { label: "Active", tone: "released" };

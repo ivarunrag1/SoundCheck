@@ -5,7 +5,7 @@
 import { activeSubscription, creditBalance, creditCovers, findAgencyByName } from "./credits";
 import { getComposer, getTrack, logEvent, type DB } from "./db";
 import { newId, now } from "./ids";
-import { getOrder, hashTerms, licenceEndDate, termsOf } from "./orders";
+import { getOrderForUpdate, hashTerms, licenceEndDate, termsOf } from "./orders";
 import { getProject } from "./projects";
 import { permissionCovers } from "./rules";
 import type { Order, OrderTerms } from "./types";
@@ -42,23 +42,23 @@ function fromRow(r: LicenceRow): Licence {
   };
 }
 
-export function getLicence(db: DB, id: string): Licence | null {
-  const r = db.prepare("SELECT * FROM licences WHERE id = ?").get(id) as LicenceRow | undefined;
+export async function getLicence(db: DB, id: string): Promise<Licence | null> {
+  const r = await db.one<LicenceRow>("SELECT * FROM licences WHERE id = $1", [id]);
   return r ? fromRow(r) : null;
 }
 
-export function getLicenceForOrder(db: DB, orderId: string): Licence | null {
-  const r = db.prepare("SELECT * FROM licences WHERE order_id = ?").get(orderId) as LicenceRow | undefined;
+export async function getLicenceForOrder(db: DB, orderId: string): Promise<Licence | null> {
+  const r = await db.one<LicenceRow>("SELECT * FROM licences WHERE order_id = $1", [orderId]);
   return r ? fromRow(r) : null;
 }
 
-export function listLicencesForProject(db: DB, projectId: string): Licence[] {
-  return (db.prepare("SELECT * FROM licences WHERE project_id = ? ORDER BY issued_at").all(projectId) as LicenceRow[]).map(fromRow);
+export async function listLicencesForProject(db: DB, projectId: string): Promise<Licence[]> {
+  return (await db.query<LicenceRow>("SELECT * FROM licences WHERE project_id = $1 ORDER BY issued_at", [projectId])).map(fromRow);
 }
 
 // Every rule a paid order must pass before release. Returns the list of failures (empty = pass).
-export function releaseChecks(db: DB, order: Order): string[] {
-  const failures: string[] = order.kind === "credit" ? creditChecks(db, order) : paymentChecks(order);
+export async function releaseChecks(db: DB, order: Order): Promise<string[]> {
+  const failures: string[] = order.kind === "credit" ? await creditChecks(db, order) : paymentChecks(order);
 
   // Terms unchanged since the buyer accepted.
   if (!order.termsHash || order.priceCents === null || hashTerms(termsOf(order)) !== order.termsHash) {
@@ -66,8 +66,8 @@ export function releaseChecks(db: DB, order: Order): string[] {
   }
 
   // The composer's permission (as it stands now) covers every use.
-  const track = getTrack(db, order.trackId);
-  const composer = track && getComposer(db, track.composerId);
+  const track = await getTrack(db, order.trackId);
+  const composer = track && (await getComposer(db, track.composerId));
   if (!composer) failures.push("Track or composer not found");
   else {
     for (const use of order.uses) {
@@ -92,17 +92,17 @@ function paymentChecks(order: Order): string[] {
 
 // Credit orders: active subscription, a use credits cover, and at least one credit left.
 // Checked inside the same transaction that deducts the credit and issues the licence.
-function creditChecks(db: DB, order: Order): string[] {
+async function creditChecks(db: DB, order: Order): Promise<string[]> {
   const failures: string[] = [];
   if (order.status !== "accepted") failures.push(`Order is ${order.status}, not accepted`);
   if (!order.buyerApprovedAt) failures.push("Buyer has not approved using a credit");
-  const project = getProject(db, order.projectId);
-  const agency = project ? findAgencyByName(db, project.agencyName) : null;
+  const project = await getProject(db, order.projectId);
+  const agency = project ? await findAgencyByName(db, project.agencyName) : null;
   if (!agency) return [...failures, "No agency account for this campaign"];
-  if (!activeSubscription(db, agency.id)) failures.push("No active subscription");
+  if (!(await activeSubscription(db, agency.id))) failures.push("No active subscription");
   const covers = creditCovers(order);
   if (!covers.ok) failures.push(covers.reason);
-  if (creditBalance(db, agency.id) < 1) failures.push("No licence credits left");
+  if ((await creditBalance(db, agency.id)) < 1) failures.push("No licence credits left");
   return failures;
 }
 
@@ -111,39 +111,49 @@ export type ReleaseResult =
   | { ok: false; failures: string[] };
 
 // Safe to call any number of times: an order gets at most one licence.
-export function releaseOrder(db: DB, orderId: string): ReleaseResult {
-  return db.transaction((): ReleaseResult => {
-    const existing = getLicenceForOrder(db, orderId);
+export async function releaseOrder(db: DB, orderId: string): Promise<ReleaseResult> {
+  return db.tx(async (t): Promise<ReleaseResult> => {
+    // Lock the order first: a second release for the same order waits here, then sees the licence.
+    const order = await getOrderForUpdate(t, orderId);
+    if (!order) return { ok: false, failures: ["Order not found"] };
+    const existing = await getLicenceForOrder(t, orderId);
     if (existing) return { ok: true, licence: existing, alreadyIssued: true };
 
-    const order = getOrder(db, orderId);
-    if (!order) return { ok: false, failures: ["Order not found"] };
-    const failures = releaseChecks(db, order);
+    // Credit orders also lock the agency, so two orders cannot both spend the last credit.
+    const project = (await getProject(t, order.projectId))!;
+    const agency = order.kind === "credit" ? await findAgencyByName(t, project.agencyName) : null;
+    if (agency) await t.one("SELECT id FROM agencies WHERE id = $1 FOR UPDATE", [agency.id]);
+
+    const failures = await releaseChecks(t, order);
     if (failures.length) {
-      logEvent(db, orderId, "release_blocked", { failures });
+      await logEvent(t, orderId, "release_blocked", { failures });
       return { ok: false, failures };
     }
 
     const id = newId("lic");
     const issuedAt = now();
     const terms = termsOf(order);
-    if (order.kind === "credit") {
-      const agency = findAgencyByName(db, getProject(db, order.projectId)!.agencyName)!;
-      db.prepare("INSERT INTO credit_ledger (agency_id, delta, reason, source, order_id, created_at) VALUES (?, -1, ?, ?, ?, ?)").run(
+    if (agency) {
+      await t.run("INSERT INTO credit_ledger (agency_id, delta, reason, source, order_id, created_at) VALUES ($1, -1, $2, $3, $4, $5)", [
         agency.id,
         `Licence ${id} for order ${order.id}`,
         `order:${order.id}`,
         order.id,
         issuedAt,
-      );
+      ]);
     }
-    db.prepare(
-      "INSERT INTO licences (id, order_id, project_id, track_id, terms_json, issued_at) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(id, order.id, order.projectId, order.trackId, JSON.stringify(terms), issuedAt);
-    db.prepare("UPDATE orders SET status = 'released', updated_at = ? WHERE id = ? AND status IN ('paid', 'accepted')").run(issuedAt, order.id);
-    logEvent(db, order.id, "licence_released", { licenceId: id, termsHash: order.termsHash });
-    return { ok: true, licence: getLicence(db, id)!, alreadyIssued: false };
-  })();
+    await t.run("INSERT INTO licences (id, order_id, project_id, track_id, terms_json, issued_at) VALUES ($1, $2, $3, $4, $5, $6)", [
+      id,
+      order.id,
+      order.projectId,
+      order.trackId,
+      JSON.stringify(terms),
+      issuedAt,
+    ]);
+    await t.run("UPDATE orders SET status = 'released', updated_at = $1 WHERE id = $2 AND status IN ('paid', 'accepted')", [issuedAt, order.id]);
+    await logEvent(t, order.id, "licence_released", { licenceId: id, termsHash: order.termsHash });
+    return { ok: true, licence: (await getLicence(t, id))!, alreadyIssued: false };
+  });
 }
 
 export function licencePeriod(l: Licence, fallbackStart: string): { start: string; end: string } {
@@ -151,6 +161,6 @@ export function licencePeriod(l: Licence, fallbackStart: string): { start: strin
   return { start, end: licenceEndDate(start, l.terms.durationMonths) };
 }
 
-export function setCertificatePath(db: DB, licenceId: string, filePath: string): void {
-  db.prepare("UPDATE licences SET certificate_path = ? WHERE id = ?").run(filePath, licenceId);
+export async function setCertificatePath(db: DB, licenceId: string, filePath: string): Promise<void> {
+  await db.run("UPDATE licences SET certificate_path = $1 WHERE id = $2", [filePath, licenceId]);
 }

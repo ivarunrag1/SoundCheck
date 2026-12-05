@@ -20,6 +20,10 @@ export function getWebhookSecret(): string {
   return secret;
 }
 
+// Where Stripe sends buyers back to. On Vercel, defaults to the production domain.
 export function appUrl(): string {
-  return process.env.APP_URL ?? "http://localhost:4242";
+  if (process.env.APP_URL) return process.env.APP_URL;
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
+  return "http://localhost:4242";
 }

@@ -104,15 +104,17 @@ export function heldLicence(l: Licence): HeldLicence {
 }
 
 // Coverage of the project's confirmed media plan, per licensed track.
-export function checkCoverage(db: DB, projectId: string): TrackCoverage[] {
-  const project = getProject(db, projectId);
+export async function checkCoverage(db: DB, projectId: string): Promise<TrackCoverage[]> {
+  const project = await getProject(db, projectId);
   if (!project || !project.mediaPlanConfirmedAt) return [];
-  const licences = listLicencesForProject(db, projectId);
+  const licences = await listLicencesForProject(db, projectId);
   const trackIds = [...new Set(licences.map((l) => l.trackId))];
-  return trackIds.map((trackId) => {
-    const track = getTrack(db, trackId);
-    const permission = track ? getComposer(db, track.composerId)?.permission : undefined;
+  const reports: TrackCoverage[] = [];
+  for (const trackId of trackIds) {
+    const track = await getTrack(db, trackId);
+    const permission = track ? (await getComposer(db, track.composerId))?.permission : undefined;
     const lines = coverageFor(project.mediaPlan, licences.filter((l) => l.trackId === trackId).map(heldLicence), permission);
-    return { trackId, lines, gaps: lines.filter((l) => !l.covered).length };
-  });
+    reports.push({ trackId, lines, gaps: lines.filter((l) => !l.covered).length });
+  }
+  return reports;
 }

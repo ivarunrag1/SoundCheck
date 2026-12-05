@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { checkCoverage } from "@/lib/coverage";
-import { getDb } from "@/lib/db";
+import { getDb, type DB } from "@/lib/db";
 import { listOrdersForProject } from "@/lib/orders";
 import { listProjects } from "@/lib/projects";
 import { listLicencesForProject } from "@/lib/release";
@@ -9,13 +9,13 @@ import type { Project } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 // The one thing each campaign needs next, in plain words.
-function campaignState(p: Project, db: ReturnType<typeof getDb>): { label: string; tone: string } {
-  const licences = listLicencesForProject(db, p.id);
+async function campaignState(p: Project, db: DB): Promise<{ label: string; tone: string }> {
+  const licences = await listLicencesForProject(db, p.id);
   if (licences.length) {
-    const gaps = checkCoverage(db, p.id).reduce((n, r) => n + r.gaps, 0);
+    const gaps = (await checkCoverage(db, p.id)).reduce((n, r) => n + r.gaps, 0);
     return gaps ? { label: `${gaps} gap${gaps > 1 ? "s" : ""} to cover`, tone: "gap" } : { label: "Fully covered", tone: "released" };
   }
-  const orders = listOrdersForProject(db, p.id);
+  const orders = await listOrdersForProject(db, p.id);
   if (orders.some((o) => o.status === "pending_human")) return { label: "Awaiting approval", tone: "pending_human" };
   if (orders.length) return { label: "Order in progress", tone: "offered" };
   if (p.mediaPlanConfirmedAt) return { label: "Choose a track", tone: "" };
@@ -23,9 +23,10 @@ function campaignState(p: Project, db: ReturnType<typeof getDb>): { label: strin
   return { label: "Run discovery", tone: "" };
 }
 
-export default function Home() {
-  const db = getDb();
-  const projects = listProjects(db);
+export default async function Home() {
+  const db = await getDb();
+  const projects = await listProjects(db);
+  const states = await Promise.all(projects.map((p) => campaignState(p, db)));
   return (
     <>
       <section className="hero">
@@ -67,8 +68,8 @@ export default function Home() {
         <p className="empty">No campaigns yet. Start one to find a track and license it.</p>
       ) : (
         <ul className="campaign-grid">
-          {projects.map((p) => {
-            const s = campaignState(p, db);
+          {projects.map((p, i) => {
+            const s = states[i];
             return (
               <li key={p.id}>
                 <Link href={`/projects/${p.id}`} className="campaign-card">

@@ -63,29 +63,29 @@ describe("coverage check", () => {
 
 describe("checkCoverage against the database", () => {
   it("compares the confirmed media plan with the project's issued licences", async () => {
-    const { testDb, testProject, BERLIN } = await import("./helpers");
+    const { testDb, testProject, markPaid, BERLIN } = await import("./helpers");
     const { acceptOrder, createDraftOrder, offerTerms } = await import("@/lib/orders");
     const { releaseOrder } = await import("@/lib/release");
     const { confirmMediaPlan } = await import("@/lib/projects");
     const { checkCoverage } = await import("@/lib/coverage");
 
-    const db = testDb();
-    const p = testProject(db);
-    const o = createDraftOrder(
+    const db = await testDb();
+    const p = await testProject(db);
+    const o = await createDraftOrder(
       db,
       { projectId: p.id, trackId: "trk_monsoon_pulse", uses: [{ channel: "youtube_ad", territory: "DE" }], durationMonths: 3, startDate: "2099-03-01" },
       "test",
     );
-    offerTerms(db, o.id, 4900, "list price", "negotiation_agent");
-    acceptOrder(db, o.id, "Ada Buyer", BERLIN);
-    db.prepare("UPDATE orders SET status = 'paid', paid_at = 'x', stripe_checkout_session_id = 'cs_x', amount_paid_cents = 4900, currency_paid = 'usd' WHERE id = ?").run(o.id);
-    expect(releaseOrder(db, o.id).ok).toBe(true);
+    await offerTerms(db, o.id, 4900, "list price", "negotiation_agent");
+    await acceptOrder(db, o.id, "Ada Buyer", BERLIN);
+    await markPaid(db, o.id, 4900);
+    expect((await releaseOrder(db, o.id)).ok).toBe(true);
 
-    confirmMediaPlan(db, p.id, [
+    await confirmMediaPlan(db, p.id, [
       { channel: "youtube_ad", territory: "DE", startDate: "2099-03-01", endDate: "2099-05-31" },
       { channel: "tv", territory: "FR", startDate: "2099-04-01", endDate: "2099-04-30" },
     ]);
-    const [report] = checkCoverage(db, p.id);
+    const [report] = await checkCoverage(db, p.id);
     expect(report.trackId).toBe("trk_monsoon_pulse");
     expect(report.gaps).toBe(1);
     expect(report.lines[1]).toMatchObject({ covered: false, reason: "TV is not licensed", licensable: { ok: true } });

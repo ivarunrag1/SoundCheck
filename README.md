@@ -4,6 +4,8 @@
 
 Agencies outside India license tracks by Indian composers from a catalogue we hold written permission for. AI agents find the music, read the media plan and negotiate the price. Plain code decides what is covered, what may be charged and when a licence is released. The agency approves every payment.
 
+**Live demo: [soundcheck-music.vercel.app](https://soundcheck-music.vercel.app)**. Pay with the Stripe test card `4242 4242 4242 4242` (any future date, any CVC) and choose **Complete** on the 3D Secure screen. No real money moves.
+
 > Built for a Stripe hackathon. Everything runs in a Stripe sandbox with test keys. The catalogue is fictional composers and generated test tones. The customer problem has not been validated with real agencies yet.
 
 ---

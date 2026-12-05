@@ -5,7 +5,7 @@ import { checkBillable, getOrder, listMessages, listOrdersForProject, quoteForOr
 import { dollars, PRICE_TABLE } from "@/lib/pricing";
 import { getProject } from "@/lib/projects";
 import { getLicenceForOrder, licencePeriod } from "@/lib/release";
-import { acceptOrderAction, negotiateAction, payAction, releaseAction } from "../../actions";
+import { acceptOrderAction, humanDecisionAction, negotiateAction, payAction, releaseAction } from "../../actions";
 import { PaymentWatcher, SubmitButton } from "../../components";
 
 export const dynamic = "force-dynamic";
@@ -57,11 +57,59 @@ export default async function OrderPage({
       </p>
       {error && <p className="error">{error}</p>}
 
-      {order.status === "pending_human" && (
-        <p className="notice">
-          A person must approve this order before it can be priced: {q.humanReasons.join("; ")}. The agents cannot price it.
+      {order.kind === "upgrade" && (
+        <p className="muted">
+          Upgrade order: covers only the uses missing from your licence
+          {order.parentOrderId && (
+            <>
+              {" "}
+              (from order <Link href={`/orders/${order.parentOrderId}`}>{order.parentOrderId}</Link>)
+            </>
+          )}
+          .
         </p>
       )}
+
+      {order.status === "pending_human" && (
+        <section className="panel approval">
+          <div className="agent-label">Composer&apos;s representative · human approval</div>
+          <p>
+            {q.humanReasons.join("; ")}. No agent can price this order. A person acting for {composer.name} reviews the request and sets
+            the price.
+          </p>
+          <p className="muted small">
+            Demo: in the product this panel is only visible to the rights team. Here you play that person. Price table guide: list{" "}
+            {dollars(q.listCents)}, allowed range {dollars(q.floorCents)} to {dollars(q.ceilingCents)}.
+          </p>
+          <form action={humanDecisionAction} className="stack narrow">
+            <input type="hidden" name="orderId" value={order.id} />
+            <div className="row">
+              <label>
+                Your name
+                <input name="approver" required placeholder="Rights team member" />
+              </label>
+              <label>
+                Price (USD)
+                <input name="price" inputMode="decimal" defaultValue={(q.listCents / 100).toFixed(2)} size={10} />
+              </label>
+            </div>
+            <label>
+              Note <span className="hint">optional, logged with the decision</span>
+              <input name="note" placeholder="National TV, one 30s spot" />
+            </label>
+            <div className="row">
+              <button type="submit" name="decision" value="approve">
+                Approve as composer&apos;s representative
+              </button>
+              <button type="submit" name="decision" value="decline" className="secondary">
+                Decline
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {order.status === "cancelled" && <p className="error">This order was cancelled.</p>}
 
       <section className="grid2">
         <div className="panel">

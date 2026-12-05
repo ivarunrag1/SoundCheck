@@ -171,3 +171,6 @@ dl.record dd { margin: 0; }
 tr.gap-row td { background: color-mix(in srgb, var(--bad) 6%, transparent); }
 details.panel summary { cursor: pointer; }
 details.panel[open] summary { margin-bottom: 12px; }
+.panel.approval { border-color: var(--warn-text); background: var(--warn-bg); }
+.panel.approval .agent-label { color: var(--warn-text); }
+form.upgrade { margin-top: 12px; }

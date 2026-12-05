@@ -162,10 +162,11 @@ export function offerTerms(db: DB, orderId: string, priceCents: number, reason: 
   const order = getOrder(db, orderId);
   if (!order) return { ok: false, reason: "Order not found" };
   if (order.termsLockedAt) return { ok: false, reason: "Terms are locked: the buyer has already accepted. A change needs a new order." };
-  if (order.status === "pending_human") return { ok: false, reason: "This order needs human approval; it cannot be priced automatically." };
   if (order.status !== "draft" && order.status !== "offered") return { ok: false, reason: `Order is ${order.status}; it cannot be priced` };
 
   const q = quoteForOrder(order);
+  // TV, film, exclusive and political orders are priced only by a person, before and after approval.
+  if (q.requiresHuman) return { ok: false, reason: "This order needs human approval; it cannot be priced automatically." };
   const project = getProject(db, order.projectId)!;
   const repeat = isRepeatAgency(db, project.agencyName);
   const check = checkOfferPrice(q, priceCents, { repeatCustomer: repeat });
@@ -190,6 +191,37 @@ export function offerTerms(db: DB, orderId: string, priceCents: number, reason: 
       now(),
     );
   })();
+  return { ok: true, order: getOrder(db, orderId)! };
+}
+
+// A person acting for the composer approves a human-only order (TV, film, exclusive, political)
+// at a price within the composer's limits. The buyer still accepts and pays as usual.
+export function approveByHuman(db: DB, orderId: string, priceCents: number, approver: string, note: string): OfferResult {
+  const order = getOrder(db, orderId);
+  if (!order) return { ok: false, reason: "Order not found" };
+  if (order.status !== "pending_human") return { ok: false, reason: `Order is ${order.status}, not waiting for approval` };
+  if (!approver.trim()) return { ok: false, reason: "Approver name is required" };
+  const q = quoteForOrder(order);
+  if (!Number.isInteger(priceCents) || priceCents < q.floorCents || priceCents > q.ceilingCents) {
+    return { ok: false, reason: `Price must be between ${dollars(q.floorCents)} and ${dollars(q.ceilingCents)}` };
+  }
+  const actor = `human:${approver.trim()}`;
+  const reason = `Approved by the composer's representative (${approver.trim()})${note.trim() ? `: ${note.trim()}` : ""} | ${q.reasons.join("; ")}`;
+  db.transaction(() => {
+    db.prepare("UPDATE orders SET price_cents = ?, price_reason = ?, status = 'offered', updated_at = ? WHERE id = ?").run(priceCents, reason, now(), orderId);
+    db.prepare("INSERT INTO price_log (order_id, price_cents, reason, actor, created_at) VALUES (?, ?, ?, ?, ?)").run(orderId, priceCents, reason, actor, now());
+    logEvent(db, orderId, "human_approved", { approver: approver.trim(), priceCents, note });
+  })();
+  return { ok: true, order: getOrder(db, orderId)! };
+}
+
+export function declineByHuman(db: DB, orderId: string, approver: string, note: string): OfferResult {
+  const order = getOrder(db, orderId);
+  if (!order) return { ok: false, reason: "Order not found" };
+  if (order.status !== "pending_human") return { ok: false, reason: `Order is ${order.status}, not waiting for approval` };
+  if (!approver.trim()) return { ok: false, reason: "Approver name is required" };
+  db.prepare("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?").run(now(), orderId);
+  logEvent(db, orderId, "human_declined", { approver: approver.trim(), note });
   return { ok: true, order: getOrder(db, orderId)! };
 }
 

@@ -7,7 +7,7 @@ import { PRICE_TABLE } from "@/lib/pricing";
 import { getProject } from "@/lib/projects";
 import { licencePeriod, listLicencesForProject } from "@/lib/release";
 import { durationForLines, permissionCovers, usesFromLines } from "@/lib/rules";
-import { confirmUsesAction, requestLicenceAction, runDiscoveryAction, updateMediaPlanAction } from "../../actions";
+import { confirmUsesAction, requestLicenceAction, runDiscoveryAction, updateMediaPlanAction, upgradeAction } from "../../actions";
 import { SubmitButton, UsesEditor } from "../../components";
 
 export const dynamic = "force-dynamic";
@@ -165,6 +165,16 @@ export default async function ProjectPage({
                   </tbody>
                 </table>
               </div>
+              {report.gaps > 0 && !pending && (
+                <form action={upgradeAction} className="row upgrade">
+                  <input type="hidden" name="projectId" value={project.id} />
+                  <input type="hidden" name="trackId" value={report.trackId} />
+                  <SubmitButton pendingText="Creating upgrade…">
+                    Upgrade to cover {report.gaps === 1 ? "this gap" : `these ${report.gaps} gaps`}
+                  </SubmitButton>
+                  <span className="muted small">One new order for the missing uses only. Your existing licence stays as it is.</span>
+                </form>
+              )}
             </div>
           ))}
 

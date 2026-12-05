@@ -11,7 +11,8 @@ import { agentErrorMessage } from "@/lib/agents/runtime";
 import { startCheckout } from "@/lib/billing";
 import { ensureCertificate } from "@/lib/certificate";
 import { releaseOrder } from "@/lib/release";
-import { acceptOrder, createDraftOrder } from "@/lib/orders";
+import { acceptOrder, approveByHuman, createDraftOrder, declineByHuman } from "@/lib/orders";
+import { createUpgradeOrder } from "@/lib/upgrades";
 import { appUrl, getStripe } from "@/lib/stripe";
 import { confirmMediaPlan, createProject, getProject, setVideoPath, updateMediaPlanText } from "@/lib/projects";
 import { durationForLines, usesFromLines } from "@/lib/rules";
@@ -160,4 +161,31 @@ export async function updateMediaPlanAction(form: FormData) {
     back(`/projects/${projectId}`, agentErrorMessage(err));
   }
   back(`/projects/${projectId}#uses`);
+}
+
+// Coverage found gaps: create one upgrade order for the gaps the composer permits.
+export async function upgradeAction(form: FormData) {
+  const projectId = str(form, "projectId");
+  let orderId: string;
+  try {
+    orderId = createUpgradeOrder(getDb(), projectId, str(form, "trackId")).order.id;
+  } catch (err) {
+    back(`/projects/${projectId}`, err instanceof Error ? err.message : String(err));
+  }
+  redirect(`/orders/${orderId}`);
+}
+
+// A person acting for the composer approves or declines a TV, film, exclusive or political order.
+export async function humanDecisionAction(form: FormData) {
+  const orderId = str(form, "orderId");
+  const approver = str(form, "approver");
+  const note = str(form, "note");
+  const decision = str(form, "decision");
+  const dollarsText = str(form, "price").replace(/[$,\s]/g, "");
+  const result =
+    decision === "decline"
+      ? declineByHuman(getDb(), orderId, approver, note)
+      : approveByHuman(getDb(), orderId, Math.round(Number(dollarsText) * 100), approver, note);
+  if (!result.ok) back(`/orders/${orderId}`, result.reason);
+  back(`/orders/${orderId}`);
 }

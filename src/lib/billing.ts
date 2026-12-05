@@ -55,6 +55,8 @@ export async function startCheckout(db: DB, stripe: Stripe, orderId: string, bas
       client_reference_id: order.id,
       // Cards only (no Link or wallets beyond cards); a filter on what Stripe would offer.
       allowed_payment_method_types: ["card"],
+      // Charge exactly the approved USD amount; release checks the paid currency matches.
+      adaptive_pricing: { enabled: false },
       line_items: [
         {
           quantity: 1,

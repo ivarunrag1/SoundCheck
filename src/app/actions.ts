@@ -5,10 +5,12 @@ import path from "node:path";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/db";
+import { runAccountTurn } from "@/lib/agents/account";
 import { runDiscovery, runUseExtraction } from "@/lib/agents/discovery";
 import { runNegotiationTurn } from "@/lib/agents/negotiation";
 import { agentErrorMessage } from "@/lib/agents/runtime";
-import { startCheckout } from "@/lib/billing";
+import { startCheckout, startSubscriptionCheckout } from "@/lib/billing";
+import { acceptWithCredit, setAgencyBilling } from "@/lib/credits";
 import { ensureCertificate } from "@/lib/certificate";
 import { releaseOrder } from "@/lib/release";
 import { acceptOrder, approveByHuman, createDraftOrder, declineByHuman } from "@/lib/orders";
@@ -187,5 +189,56 @@ export async function humanDecisionAction(form: FormData) {
       ? declineByHuman(getDb(), orderId, approver, note)
       : approveByHuman(getDb(), orderId, Math.round(Number(dollarsText) * 100), approver, note);
   if (!result.ok) back(`/orders/${orderId}`, result.reason);
+  back(`/orders/${orderId}`);
+}
+
+function addressFrom(form: FormData) {
+  return {
+    line1: str(form, "line1"),
+    line2: str(form, "line2") || undefined,
+    city: str(form, "city"),
+    postalCode: str(form, "postalCode") || undefined,
+    country: str(form, "country").trim().toUpperCase(),
+  };
+}
+
+// Saves the agency's billing details (needed for recurring export payments) and opens subscription Checkout.
+export async function subscribeAction(form: FormData) {
+  const agencyId = str(form, "agencyId");
+  let url: string;
+  try {
+    setAgencyBilling(getDb(), agencyId, str(form, "billingName"), addressFrom(form));
+    url = await startSubscriptionCheckout(getDb(), getStripe(), agencyId, appUrl());
+  } catch (err) {
+    back(`/agencies/${agencyId}`, err instanceof Error ? err.message : String(err));
+  }
+  redirect(url);
+}
+
+export async function accountMessageAction(form: FormData) {
+  const agencyId = str(form, "agencyId");
+  try {
+    await runAccountTurn(agencyId, str(form, "message"));
+  } catch (err) {
+    back(`/agencies/${agencyId}`, agentErrorMessage(err));
+  }
+  revalidatePath(`/agencies/${agencyId}`);
+  back(`/agencies/${agencyId}`);
+}
+
+// The buyer approves spending one credit. The release service re-checks subscription, coverage
+// and balance, then deducts the credit and issues the licence in one transaction.
+export async function useCreditAction(form: FormData) {
+  const orderId = str(form, "orderId");
+  const db = getDb();
+  try {
+    if (form.get("approve") !== "on") throw new Error("Tick the box to approve using one licence credit");
+    acceptWithCredit(db, orderId, str(form, "buyerName"), addressFrom(form));
+  } catch (err) {
+    back(`/orders/${orderId}`, err instanceof Error ? err.message : String(err));
+  }
+  const result = releaseOrder(db, orderId);
+  if (!result.ok) back(`/orders/${orderId}`, `Release blocked: ${result.failures.join("; ")}`);
+  await ensureCertificate(db, result.licence.id);
   back(`/orders/${orderId}`);
 }

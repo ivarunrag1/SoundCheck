@@ -5,7 +5,8 @@ import { checkBillable, getOrder, listMessages, listOrdersForProject, quoteForOr
 import { dollars, PRICE_TABLE } from "@/lib/pricing";
 import { getProject } from "@/lib/projects";
 import { getLicenceForOrder, licencePeriod } from "@/lib/release";
-import { acceptOrderAction, humanDecisionAction, negotiateAction, payAction, releaseAction } from "../../actions";
+import { activeSubscription, creditBalance, creditCovers, findAgencyByName } from "@/lib/credits";
+import { acceptOrderAction, humanDecisionAction, negotiateAction, payAction, releaseAction, useCreditAction } from "../../actions";
 import { PaymentWatcher, SubmitButton } from "../../components";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +31,11 @@ export default async function OrderPage({
   const children = listOrdersForProject(db, project.id).filter((o) => o.parentOrderId === id);
   const billable = checkBillable(order);
   const canNegotiate = order.status === "draft" || order.status === "offered";
+  const agency = findAgencyByName(db, project.agencyName);
+  const subscribed = agency ? activeSubscription(db, agency.id) : null;
+  const credits = agency ? creditBalance(db, agency.id) : 0;
+  const creditCheck = creditCovers(order);
+  const canUseCredit = (order.status === "draft" || order.status === "offered") && creditCheck.ok;
   const licence = getLicenceForOrder(db, id);
   const period = licence ? licencePeriod(licence, licence.issuedAt.slice(0, 10)) : null;
   const blocked = db
@@ -222,7 +228,61 @@ export default async function OrderPage({
         </section>
       )}
 
-      {order.status === "accepted" && (
+      {canUseCredit && (
+        <section className="panel credit">
+          <h3>Use a licence credit</h3>
+          {subscribed && credits > 0 ? (
+            <>
+              <p>
+                Your agency has {credits} licence credit{credits === 1 ? "" : "s"}. Use one instead of paying by card. The licence is issued
+                straight away; the credit is only deducted if every release check passes.
+              </p>
+              <form action={useCreditAction} className="stack narrow">
+                <input type="hidden" name="orderId" value={order.id} />
+                <label>
+                  Buyer name (person or company)
+                  <input name="buyerName" required defaultValue={agency?.billingName ?? project.agencyName} />
+                </label>
+                <label>
+                  Street address
+                  <input name="line1" required defaultValue={agency?.billingAddress?.line1} />
+                </label>
+                <div className="row">
+                  <label>
+                    City
+                    <input name="city" required defaultValue={agency?.billingAddress?.city} />
+                  </label>
+                  <label>
+                    Postcode
+                    <input name="postalCode" size={8} defaultValue={agency?.billingAddress?.postalCode} />
+                  </label>
+                  <label>
+                    Country code
+                    <input name="country" required maxLength={2} size={3} pattern="[A-Za-z]{2}" defaultValue={agency?.billingAddress?.country} />
+                  </label>
+                </div>
+                <label className="check">
+                  <input type="checkbox" name="approve" /> I approve using 1 licence credit for these terms.
+                </label>
+                <div>
+                  <SubmitButton pendingText="Checking and issuing…">Use 1 licence credit</SubmitButton>
+                </div>
+              </form>
+            </>
+          ) : (
+            <p className="muted">
+              {subscribed ? "No credits left this month." : "Agencies on the subscription can cover orders like this with a credit."}{" "}
+              <Link href={`/agencies/open?name=${encodeURIComponent(project.agencyName)}`}>Agency account</Link>
+            </p>
+          )}
+        </section>
+      )}
+
+      {order.kind === "credit" && order.status === "released" && (
+        <p className="ok">Paid with 1 licence credit from the {project.agencyName} subscription.</p>
+      )}
+
+      {order.status === "accepted" && order.kind !== "credit" && (
         <section className="panel">
           <h3>Payment</h3>
           {checkout === "success" ? (

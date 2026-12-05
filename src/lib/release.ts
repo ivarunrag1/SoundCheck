@@ -2,9 +2,11 @@
 // unlocks the full track and the certificate. It makes no exceptions: any failed check blocks
 // the release and is logged for a human.
 
+import { activeSubscription, creditBalance, creditCovers, findAgencyByName } from "./credits";
 import { getComposer, getTrack, logEvent, type DB } from "./db";
 import { newId, now } from "./ids";
 import { getOrder, hashTerms, licenceEndDate, termsOf } from "./orders";
+import { getProject } from "./projects";
 import { permissionCovers } from "./rules";
 import type { Order, OrderTerms } from "./types";
 
@@ -56,15 +58,7 @@ export function listLicencesForProject(db: DB, projectId: string): Licence[] {
 
 // Every rule a paid order must pass before release. Returns the list of failures (empty = pass).
 export function releaseChecks(db: DB, order: Order): string[] {
-  const failures: string[] = [];
-
-  // Payment: status 'paid' is only ever set by a verified Stripe webhook (payments.ts).
-  if (order.status !== "paid") failures.push(`Order is ${order.status}, not paid`);
-  if (!order.paidAt || !order.stripeCheckoutSessionId) failures.push("No verified payment recorded");
-
-  // Amount and currency match the approved order.
-  if (order.amountPaidCents !== order.priceCents) failures.push(`Paid ${order.amountPaidCents} but approved ${order.priceCents}`);
-  if (order.currencyPaid !== order.currency) failures.push(`Paid in ${order.currencyPaid} but approved in ${order.currency}`);
+  const failures: string[] = order.kind === "credit" ? creditChecks(db, order) : paymentChecks(order);
 
   // Terms unchanged since the buyer accepted.
   if (!order.termsHash || order.priceCents === null || hashTerms(termsOf(order)) !== order.termsHash) {
@@ -82,8 +76,33 @@ export function releaseChecks(db: DB, order: Order): string[] {
     }
   }
 
-  // Credit orders (active subscription, enough credits) are checked in step 6.
-  if (order.kind === "credit") failures.push("Credit orders are not supported yet");
+  return failures;
+}
+
+function paymentChecks(order: Order): string[] {
+  const failures: string[] = [];
+  // Payment: status 'paid' is only ever set by a verified Stripe webhook (payments.ts).
+  if (order.status !== "paid") failures.push(`Order is ${order.status}, not paid`);
+  if (!order.paidAt || !order.stripeCheckoutSessionId) failures.push("No verified payment recorded");
+  // Amount and currency match the approved order.
+  if (order.amountPaidCents !== order.priceCents) failures.push(`Paid ${order.amountPaidCents} but approved ${order.priceCents}`);
+  if (order.currencyPaid !== order.currency) failures.push(`Paid in ${order.currencyPaid} but approved in ${order.currency}`);
+  return failures;
+}
+
+// Credit orders: active subscription, a use credits cover, and at least one credit left.
+// Checked inside the same transaction that deducts the credit and issues the licence.
+function creditChecks(db: DB, order: Order): string[] {
+  const failures: string[] = [];
+  if (order.status !== "accepted") failures.push(`Order is ${order.status}, not accepted`);
+  if (!order.buyerApprovedAt) failures.push("Buyer has not approved using a credit");
+  const project = getProject(db, order.projectId);
+  const agency = project ? findAgencyByName(db, project.agencyName) : null;
+  if (!agency) return [...failures, "No agency account for this campaign"];
+  if (!activeSubscription(db, agency.id)) failures.push("No active subscription");
+  const covers = creditCovers(order);
+  if (!covers.ok) failures.push(covers.reason);
+  if (creditBalance(db, agency.id) < 1) failures.push("No licence credits left");
   return failures;
 }
 
@@ -108,10 +127,20 @@ export function releaseOrder(db: DB, orderId: string): ReleaseResult {
     const id = newId("lic");
     const issuedAt = now();
     const terms = termsOf(order);
+    if (order.kind === "credit") {
+      const agency = findAgencyByName(db, getProject(db, order.projectId)!.agencyName)!;
+      db.prepare("INSERT INTO credit_ledger (agency_id, delta, reason, source, order_id, created_at) VALUES (?, -1, ?, ?, ?, ?)").run(
+        agency.id,
+        `Licence ${id} for order ${order.id}`,
+        `order:${order.id}`,
+        order.id,
+        issuedAt,
+      );
+    }
     db.prepare(
       "INSERT INTO licences (id, order_id, project_id, track_id, terms_json, issued_at) VALUES (?, ?, ?, ?, ?, ?)",
     ).run(id, order.id, order.projectId, order.trackId, JSON.stringify(terms), issuedAt);
-    db.prepare("UPDATE orders SET status = 'released', updated_at = ? WHERE id = ? AND status = 'paid'").run(issuedAt, order.id);
+    db.prepare("UPDATE orders SET status = 'released', updated_at = ? WHERE id = ? AND status IN ('paid', 'accepted')").run(issuedAt, order.id);
     logEvent(db, order.id, "licence_released", { licenceId: id, termsHash: order.termsHash });
     return { ok: true, licence: getLicence(db, id)!, alreadyIssued: false };
   })();

@@ -174,3 +174,7 @@ details.panel[open] summary { margin-bottom: 12px; }
 .panel.approval { border-color: var(--warn-text); background: var(--warn-bg); }
 .panel.approval .agent-label { color: var(--warn-text); }
 form.upgrade { margin-top: 12px; }
+.panel.credit { border-color: var(--accent); }
+.big-number { font-size: 28px; font-weight: 700; margin: 4px 0 12px; }
+.big-number .muted { font-size: 14px; font-weight: 400; }
+.button.small-link { padding: 4px 10px; font-size: 13px; margin: 4px 0; }

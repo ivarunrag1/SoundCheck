@@ -285,6 +285,7 @@ export type BillableCheck = { ok: true } | { ok: false; problems: string[] };
 // The billing tool calls this before starting any payment. It rejects missing fields or no approval.
 export function checkBillable(o: Order): BillableCheck {
   const problems: string[] = [];
+  if (o.kind === "credit") problems.push("This order is paid with a licence credit, not by card");
   if (o.status !== "accepted") problems.push(`Order is ${o.status}, not accepted`);
   if (!o.buyerApprovedAt) problems.push("Buyer has not approved the price and terms");
   if (!o.buyerName) problems.push("Missing buyer name");

@@ -103,6 +103,45 @@ CREATE TABLE IF NOT EXISTS negotiation_messages (
   created_at TEXT NOT NULL
 );
 
+-- An agency (the paying customer for subscriptions). Matched to projects by name.
+CREATE TABLE IF NOT EXISTS agencies (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  stripe_customer_id TEXT UNIQUE,
+  billing_name TEXT,
+  billing_address_json TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- Mirror of Stripe subscriptions, updated only from verified webhooks.
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id TEXT PRIMARY KEY, -- Stripe subscription id
+  agency_id TEXT NOT NULL REFERENCES agencies(id),
+  status TEXT NOT NULL,
+  current_period_end TEXT,
+  updated_at TEXT NOT NULL
+);
+
+-- Licence credits: append-only. Balance = SUM(delta). source is unique, so a paid invoice
+-- grants once and an order spends at most once.
+CREATE TABLE IF NOT EXISTS credit_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  agency_id TEXT NOT NULL REFERENCES agencies(id),
+  delta INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  source TEXT NOT NULL UNIQUE,
+  order_id TEXT REFERENCES orders(id),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS account_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  agency_id TEXT NOT NULL REFERENCES agencies(id),
+  role TEXT NOT NULL CHECK (role IN ('user', 'agent')),
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 -- Stripe event ids already handled.
 CREATE TABLE IF NOT EXISTS webhook_events (
   event_id TEXT PRIMARY KEY,

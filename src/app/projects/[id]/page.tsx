@@ -64,7 +64,9 @@ export default async function ProjectPage({
         <Link href="/">Campaigns</Link> /
       </p>
       <h1>{project.name}</h1>
-      <p className="muted">{project.agencyName}</p>
+      <p className="muted">
+        {project.agencyName} · <Link href={`/agencies/open?name=${encodeURIComponent(project.agencyName)}`}>Agency account</Link>
+      </p>
       {error && <p className="error">{error}</p>}
 
       <section className="grid2">

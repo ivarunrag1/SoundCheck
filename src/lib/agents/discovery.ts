@@ -136,3 +136,34 @@ export async function runDiscovery(projectId: string, db: DB = getDb()): Promise
   logEvent(db, null, "discovery_run", { projectId, trace: result.trace, stopReason: result.stopReason });
   return discovery;
 }
+
+const EXTRACT_SYSTEM = `You are the discovery agent for a music licensing service. The user changed the media plan for a campaign that already has a track. Your only job is to turn the media plan into licensable uses.
+
+1. Read the project with read_project.
+2. Save the uses with propose_uses. One line per channel and territory, with start and end dates.
+   Channels: youtube_ad (YouTube ads, pre-roll, bumpers), social_ad (paid Meta, Instagram, TikTok ads), web_video (organic video on the brand's own site or channels), tv, film.
+   Territories: ISO 3166 alpha-2 country codes (DE, FR, US). Use "EU" only when the plan says EU-wide, and "WORLD" only for worldwide.
+   Only include what the media plan says. If a date is missing, use today as the start and note the assumption. Put anything you cannot map in notes.
+
+You do not decide what is covered; plain code compares the uses with the licences after the user confirms them. Never discuss prices.
+Finish with one or two plain sentences for the user: the uses you found and any notes.`;
+
+// Re-extracts uses after the media plan changed. Keeps the earlier shortlist.
+export async function runUseExtraction(projectId: string, db: DB = getDb()): Promise<DiscoveryResult> {
+  const project = getProject(db, projectId);
+  if (!project) throw new Error("Project not found");
+  const state = { lines: [] as MediaPlanLine[], notes: [] as string[], shortlist: project.discovery?.shortlist ?? [] };
+  const tools = discoveryTools(db, projectId, state).filter((t) => t.name === "read_project" || t.name === "propose_uses");
+
+  const result = await runAgent({
+    system: EXTRACT_SYSTEM,
+    tools,
+    messages: [{ role: "user", content: `The media plan for project ${projectId} changed. Extract the uses.` }],
+    effort: "medium",
+  });
+
+  const discovery: DiscoveryResult = { proposedLines: state.lines, notes: state.notes, shortlist: state.shortlist, summary: result.text, ranAt: now() };
+  saveDiscovery(db, projectId, discovery);
+  logEvent(db, null, "use_extraction_run", { projectId, trace: result.trace, stopReason: result.stopReason });
+  return discovery;
+}

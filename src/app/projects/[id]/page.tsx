@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { checkCoverage } from "@/lib/coverage";
 import { getDb, listComposers, listTracks } from "@/lib/db";
 import { listOrdersForProject, priceSummary } from "@/lib/orders";
 import { PRICE_TABLE } from "@/lib/pricing";
 import { getProject } from "@/lib/projects";
+import { licencePeriod, listLicencesForProject } from "@/lib/release";
 import { durationForLines, permissionCovers, usesFromLines } from "@/lib/rules";
-import { confirmUsesAction, requestLicenceAction, runDiscoveryAction } from "../../actions";
+import { confirmUsesAction, requestLicenceAction, runDiscoveryAction, updateMediaPlanAction } from "../../actions";
 import { SubmitButton, UsesEditor } from "../../components";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +50,11 @@ export default async function ProjectPage({
     return { ok: true as const };
   };
 
+  // A proposal newer than the confirmed list waits for the user to confirm it.
+  const pending = !!d?.proposedLines.length && (!project.mediaPlanConfirmedAt || d.ranAt > project.mediaPlanConfirmedAt);
+  const licences = listLicencesForProject(db, id);
+  const coverageReports = checkCoverage(db, id);
+
   const shortlistIds = d?.shortlist.map((s) => s.trackId) ?? [];
   const otherTracks = [...tracks.values()].filter((t) => !shortlistIds.includes(t.id));
 
@@ -73,6 +80,110 @@ export default async function ProjectPage({
         </div>
       </section>
 
+      {licences.length > 0 && (
+        <>
+          <h2>Licences and coverage</h2>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Licence</th>
+                  <th>Track</th>
+                  <th>Uses</th>
+                  <th>Period</th>
+                </tr>
+              </thead>
+              <tbody>
+                {licences.map((l) => {
+                  const period = licencePeriod(l, l.issuedAt.slice(0, 10));
+                  return (
+                    <tr key={l.id}>
+                      <td>
+                        <Link href={`/licences/${l.id}`}>{l.id}</Link>
+                      </td>
+                      <td>{tracks.get(l.trackId)?.title}</td>
+                      <td>{l.terms.uses.map((u) => `${PRICE_TABLE[u.channel].label} ${u.territory}`).join(", ")}</td>
+                      <td>
+                        {period.start} to {period.end}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {coverageReports.map((report) => (
+            <div key={report.trackId} className="panel">
+              <div className="row spread">
+                <h3>Coverage check: {tracks.get(report.trackId)?.title}</h3>
+                {report.gaps === 0 ? (
+                  <span className="pill released">All uses covered</span>
+                ) : (
+                  <span className="pill gap">
+                    {report.gaps} gap{report.gaps > 1 ? "s" : ""}
+                  </span>
+                )}
+              </div>
+              <p className="muted small">
+                Compares your confirmed media plan with the licences held, in plain code. It relies on the media plan you supply and
+                cannot see where the video is published.
+                {pending && " A newer list of uses is waiting for you to confirm it below; coverage updates once you do."}
+              </p>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Use</th>
+                      <th>Dates</th>
+                      <th>Coverage</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.lines.map((c, i) => (
+                      <tr key={i} className={c.covered ? undefined : "gap-row"}>
+                        <td>
+                          {PRICE_TABLE[c.line.channel].label} in {c.line.territory}
+                        </td>
+                        <td>
+                          {c.line.startDate} to {c.line.endDate}
+                        </td>
+                        <td>
+                          {c.covered ? (
+                            <span className="ok-text">Covered by {c.coveredBy.join(", ")}</span>
+                          ) : (
+                            <>
+                              <span className="bad-text">Gap: {c.reason}</span>
+                              {c.licensable && !c.licensable.ok && (
+                                <div className="muted small">Cannot be licensed for this track: {c.licensable.reason}</div>
+                              )}
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+
+          <details className="panel" open={!pending && coverageReports.every((r) => r.gaps === 0)}>
+            <summary>
+              <strong>Media plan changed?</strong> <span className="muted">Paste the new plan to check it against your licences.</span>
+            </summary>
+            <form action={updateMediaPlanAction} className="stack">
+              <input type="hidden" name="projectId" value={project.id} />
+              <textarea name="mediaPlanText" rows={5} required defaultValue={project.mediaPlanText} />
+              <div className="row">
+                <SubmitButton pendingText="Discovery agent is reading the new plan…">Save and extract uses</SubmitButton>
+                <span className="muted small">The agent only lists the uses. You confirm them, then plain code checks coverage.</span>
+              </div>
+            </form>
+          </details>
+        </>
+      )}
+
       <h2>1. Discovery</h2>
       <form action={runDiscoveryAction} className="row">
         <input type="hidden" name="projectId" value={project.id} />
@@ -96,22 +207,27 @@ export default async function ProjectPage({
         </div>
       )}
 
-      <h2>2. Check the list of uses</h2>
+      <h2 id="uses">2. Check the list of uses</h2>
       <p className="notice">
         The licence check relies on the media plan you supply. It cannot see where a video is published later. Check these uses
         carefully: the licence covers only what you confirm here.
       </p>
-      {confirmed && (
+      {confirmed && !pending && (
         <p className="ok">
           Confirmed {new Date(project.mediaPlanConfirmedAt!).toLocaleString()}: {uses.length} use(s), licence duration {duration}.
         </p>
       )}
       {!confirmed && !d?.proposedLines.length && <p className="muted">Run discovery to propose the uses, or add them yourself.</p>}
-      {!confirmed && d?.proposedLines.length ? <p className="muted">Proposed by the discovery agent. Not confirmed yet.</p> : null}
+      {pending && (
+        <p className="notice">
+          Proposed by the discovery agent from {confirmed ? "the updated" : "your"} media plan. Not confirmed yet: check the list, then
+          confirm it.
+        </p>
+      )}
       <UsesEditor
         key={`${d?.ranAt ?? ""}|${project.mediaPlanConfirmedAt ?? ""}`}
         projectId={project.id}
-        initial={confirmed ?? d?.proposedLines ?? []}
+        initial={pending ? d!.proposedLines : (confirmed ?? [])}
         action={confirmUsesAction}
       />
 

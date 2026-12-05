@@ -60,6 +60,11 @@ export function setVideoPath(db: DB, id: string, videoPath: string): void {
   db.prepare("UPDATE projects SET video_path = ? WHERE id = ?").run(videoPath, id);
 }
 
+export function updateMediaPlanText(db: DB, id: string, text: string): void {
+  if (!text.trim()) throw new Error("The media plan is empty");
+  db.prepare("UPDATE projects SET media_plan_text = ? WHERE id = ?").run(text.trim(), id);
+}
+
 export function saveDiscovery(db: DB, id: string, result: DiscoveryResult): void {
   db.prepare("UPDATE projects SET discovery_json = ? WHERE id = ?").run(JSON.stringify(result), id);
 }

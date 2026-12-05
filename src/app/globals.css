@@ -167,3 +167,7 @@ dl.record dd { margin: 0; }
 .compose { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
 .compose textarea { flex: 1; }
 .button.secondary-link { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+.pill.gap { border-color: var(--bad); color: var(--bad); }
+tr.gap-row td { background: color-mix(in srgb, var(--bad) 6%, transparent); }
+details.panel summary { cursor: pointer; }
+details.panel[open] summary { margin-bottom: 12px; }

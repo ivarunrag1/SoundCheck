@@ -5,7 +5,7 @@ import path from "node:path";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/lib/db";
-import { runDiscovery } from "@/lib/agents/discovery";
+import { runDiscovery, runUseExtraction } from "@/lib/agents/discovery";
 import { runNegotiationTurn } from "@/lib/agents/negotiation";
 import { agentErrorMessage } from "@/lib/agents/runtime";
 import { startCheckout } from "@/lib/billing";
@@ -13,7 +13,7 @@ import { ensureCertificate } from "@/lib/certificate";
 import { releaseOrder } from "@/lib/release";
 import { acceptOrder, createDraftOrder } from "@/lib/orders";
 import { appUrl, getStripe } from "@/lib/stripe";
-import { confirmMediaPlan, createProject, getProject, setVideoPath } from "@/lib/projects";
+import { confirmMediaPlan, createProject, getProject, setVideoPath, updateMediaPlanText } from "@/lib/projects";
 import { durationForLines, usesFromLines } from "@/lib/rules";
 import type { MediaPlanLine } from "@/lib/types";
 
@@ -147,4 +147,17 @@ export async function releaseAction(form: FormData) {
   if (!result.ok) back(`/orders/${orderId}`, `Release blocked: ${result.failures.join("; ")}`);
   await ensureCertificate(db, result.licence.id);
   back(`/orders/${orderId}`);
+}
+
+// The media plan changed: save the new text and have the agent extract the uses again.
+// Nothing is compared until the user confirms the new list.
+export async function updateMediaPlanAction(form: FormData) {
+  const projectId = str(form, "projectId");
+  try {
+    updateMediaPlanText(getDb(), projectId, str(form, "mediaPlanText"));
+    await runUseExtraction(projectId);
+  } catch (err) {
+    back(`/projects/${projectId}`, agentErrorMessage(err));
+  }
+  back(`/projects/${projectId}#uses`);
 }

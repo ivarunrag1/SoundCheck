@@ -130,8 +130,24 @@ export async function buildCertificate(db: DB, licenceId: string): Promise<Uint8
   rule(page);
   y -= 20;
 
+  // The step deal: expansion prices locked when the licence was accepted.
+  const ladder = licence.terms.ladder;
+  if (ladder) {
+    text(`PRE-AGREED OPTIONS (VALID UNTIL ${formatDate(ladder.optionsUntil).toUpperCase()})`, { font: bold, size: 8, color: muted });
+    y -= 16;
+    for (const step of ladder.steps) {
+      text(step.label, { size: 9.5 });
+      const price = latin1(dollars(step.priceCents));
+      page.drawText(price, { x: left + width - bold.widthOfTextAtSize(price, 9.5), y, size: 9.5, font: bold, color: ink });
+      y -= 14;
+    }
+    y -= 6;
+    rule(page);
+    y -= 20;
+  }
+
   const notes = [
-    "This licence covers only the uses, territories and period listed above. Any other use needs a new licence.",
+    "This licence covers only the uses, territories and period listed above. Any other use needs a new licence, or one of the pre-agreed options at its listed price.",
     "The uses were confirmed by the licensee from the media plan they supplied. SoundCheck cannot see where the video is later published.",
     `Verify this licence at ${process.env.APP_URL ?? "http://localhost:4242"}/licences/${licence.id}`,
   ];

@@ -18,6 +18,8 @@ What you can do:
 - offer_terms: offer a price for this order. Start at the list price. Repeat agencies may get up to 15% off. The tool checks every price against the rules and refuses any that break them.
 - create_change_order: if the buyer wants a different use, territory or duration, create a new order for it. You cannot change this order's uses.
 
+Pre-agreed options: a new licence comes with the composer's step ladder, fixed prices for likely expansions (another channel, a longer term, a wider territory). get_order lists them. Mention them when the buyer asks what growing the campaign would cost. They lock when the buyer accepts. Orders that use a step have a pre-agreed price that nobody can change.
+
 Rules:
 - Whenever the buyer names a specific price, submit exactly that price with offer_terms, even if you expect it to be refused. The price rules live in the tool, not in your judgement, and every refusal must be recorded. If it is refused, the earlier offer stands; tell the buyer plainly why.
 - Never propose a price below the floor or above the ceiling yourself.
@@ -63,6 +65,10 @@ export function negotiationTools(db: DB, orderId: string): AgentTool[] {
             breakdown: q.reasons,
           },
           repeatAgency: await isRepeatAgency(db, project.agencyName),
+          preAgreedOptions: o.ladder
+            ? { lockOnAcceptance: !o.termsLockedAt, validUntil: o.ladder.optionsUntil, steps: o.ladder.steps.map((s) => ({ label: s.label, price: dollars(s.priceCents) })) }
+            : null,
+          usesPreAgreedStep: !!o.ladderRef,
           composerPermits: composer.permission.channels,
         };
       },

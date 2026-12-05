@@ -9,7 +9,7 @@ import { getProject } from "@/lib/projects";
 import { licencePeriod, listLicencesForProject } from "@/lib/release";
 import { durationForLines, permissionCovers, usesFromLines } from "@/lib/rules";
 import type { Track } from "@/lib/types";
-import { confirmUsesAction, requestLicenceAction, runDiscoveryAction, updateMediaPlanAction, upgradeAction } from "../../actions";
+import { confirmUsesAction, exerciseStepAction, requestLicenceAction, runDiscoveryAction, updateMediaPlanAction, upgradeAction } from "../../actions";
 import { SubmitButton, UsesEditor } from "../../components";
 import { Crumbs, PageHeader, StatusPill, Step, Timeline, UseChips, type StepState } from "../../ui";
 
@@ -130,18 +130,53 @@ export default async function ProjectPage({
                             <>
                               <span className="bad-text">{c.reason}</span>
                               {c.licensable && !c.licensable.ok && <div className="hint">Not licensable for this track: {c.licensable.reason}</div>}
+                              {c.option && !pending && (
+                                <div className="option-offer">
+                                  <span className="option-tag">Pre-agreed</span>
+                                  <span className="small">
+                                    {c.option.step.label} · <strong>{dollars(c.option.step.priceCents)}</strong>
+                                  </span>
+                                  {c.option.pendingOrderId ? (
+                                    <Link href={`/orders/${c.option.pendingOrderId}`} className="small">
+                                      Order in progress →
+                                    </Link>
+                                  ) : (
+                                    <form action={exerciseStepAction}>
+                                      <input type="hidden" name="licenceId" value={c.option.licenceId} />
+                                      <input type="hidden" name="stepId" value={c.option.step.id} />
+                                      <input type="hidden" name="from" value={`/projects/${project.id}`} />
+                                      <SubmitButton className="small" pendingText="…">
+                                        Use pre-agreed price
+                                      </SubmitButton>
+                                    </form>
+                                  )}
+                                </div>
+                              )}
                             </>
                           )}
                         </div>
                       </li>
                     ))}
                   </ul>
-                  {report.gaps > 0 && !pending && (
+                  {report.gapsWithOption > 0 && !pending && (
+                    <p className="hint">
+                      Pre-agreed prices were locked when you accepted your licence: no negotiation, cleared as soon as you pay.
+                    </p>
+                  )}
+                  {report.gaps - report.gapsWithOption > 0 && !pending && (
                     <form action={upgradeAction} className="row upgrade">
                       <input type="hidden" name="projectId" value={project.id} />
                       <input type="hidden" name="trackId" value={report.trackId} />
-                      <SubmitButton pendingText="Creating upgrade…">Upgrade to cover {report.gaps === 1 ? "this gap" : `${report.gaps} gaps`}</SubmitButton>
-                      <span className="hint">One new order for the missing uses only. Your licence stays as it is.</span>
+                      <SubmitButton pendingText="Creating upgrade…">
+                        {(() => {
+                          const n = report.gaps - report.gapsWithOption;
+                          const other = report.gapsWithOption > 0 ? "other " : "";
+                          return n === 1 ? `Upgrade to cover the ${other}gap` : `Upgrade to cover ${n} ${other}gaps`;
+                        })()}
+                      </SubmitButton>
+                      <span className="hint">
+                        {report.gapsWithOption > 0 ? "For gaps without a pre-agreed price. " : ""}One new order for the missing uses only. Your licence stays as it is.
+                      </span>
                     </form>
                   )}
                 </div>

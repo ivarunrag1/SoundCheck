@@ -447,3 +447,15 @@ ul.ledger li { display: grid; grid-template-columns: 40px 1fr auto; gap: 10px; a
 /* New campaign */
 .form-panel { max-width: none; }
 ol.mini-steps { padding-left: 18px; margin: 0 0 12px; display: grid; gap: 8px; font-size: 13.5px; color: var(--muted); }
+.chip.ch-ctv { border-color: rgba(67, 224, 192, 0.6); }
+
+/* Step-deal ladder */
+.option-offer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(67, 224, 192, 0.08); border: 1px solid rgba(67, 224, 192, 0.3); }
+.option-tag { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--teal); }
+.ladder-panel { border-color: rgba(67, 224, 192, 0.35); }
+.ladder-panel .agent-label, .cert-options .agent-label { color: var(--teal); }
+ul.ladder-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+ul.ladder-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+ul.ladder-list li:last-child { border-bottom: 0; }
+ul.ladder-list.big li { display: grid; grid-template-columns: 1fr auto auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.cert-options { margin-bottom: 18px; padding: 16px 18px; border: 1px solid rgba(67, 224, 192, 0.35); border-radius: 12px; background: rgba(67, 224, 192, 0.05); }

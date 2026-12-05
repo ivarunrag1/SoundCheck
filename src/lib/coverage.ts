@@ -6,7 +6,8 @@ import { PRICE_TABLE } from "./pricing";
 import { getProject } from "./projects";
 import { licencePeriod, listLicencesForProject, type Licence } from "./release";
 import { permissionCovers, territoryCovers, type Check } from "./rules";
-import type { ComposerPermission, MediaPlanLine } from "./types";
+import { optionsOpen, stepCovers } from "./ladder";
+import type { ComposerPermission, LadderStep, MediaPlanLine } from "./types";
 
 export interface HeldLicence {
   id: string;
@@ -22,12 +23,21 @@ export interface LineCoverage {
   reason?: string; // why it is a gap
   gap?: MediaPlanLine; // the part that still needs licensing
   licensable?: Check; // whether the composer permits licensing the gap
+  option?: OpenOption; // a pre-agreed ladder step that covers the whole gap
+}
+
+// A ladder step from a licence held, still inside its option window.
+export interface OpenOption {
+  licenceId: string;
+  step: LadderStep;
+  pendingOrderId?: string; // the step has been exercised and that order is not paid yet
 }
 
 export interface TrackCoverage {
   trackId: string;
   lines: LineCoverage[];
   gaps: number;
+  gapsWithOption: number; // gaps a pre-agreed step covers
 }
 
 function addDays(date: string, days: number): string {
@@ -67,7 +77,12 @@ function uncovered(start: string, end: string, intervals: { start: string; end: 
 const label = (l: { channel: MediaPlanLine["channel"] }) => PRICE_TABLE[l.channel].label;
 
 // Pure comparison of media plan lines against licences for one track.
-export function coverageFor(lines: MediaPlanLine[], licences: HeldLicence[], permission?: ComposerPermission): LineCoverage[] {
+export function coverageFor(
+  lines: MediaPlanLine[],
+  licences: HeldLicence[],
+  permission?: ComposerPermission,
+  options: OpenOption[] = [],
+): LineCoverage[] {
   return lines.map((line) => {
     const sameChannel = licences.filter((l) => l.uses.some((u) => u.channel === line.channel));
     const matching = sameChannel.filter((l) => l.uses.some((u) => u.channel === line.channel && territoryCovers(u.territory, line.territory)));
@@ -94,6 +109,7 @@ export function coverageFor(lines: MediaPlanLine[], licences: HeldLicence[], per
       reason,
       gap,
       licensable: permission ? permissionCovers(permission, line) : undefined,
+      option: options.find((o) => stepCovers(o.step, gap)),
     };
   });
 }
@@ -113,8 +129,29 @@ export async function checkCoverage(db: DB, projectId: string): Promise<TrackCov
   for (const trackId of trackIds) {
     const track = await getTrack(db, trackId);
     const permission = track ? (await getComposer(db, track.composerId))?.permission : undefined;
-    const lines = coverageFor(project.mediaPlan, licences.filter((l) => l.trackId === trackId).map(heldLicence), permission);
-    reports.push({ trackId, lines, gaps: lines.filter((l) => !l.covered).length });
+    const held = licences.filter((l) => l.trackId === trackId);
+    const lines = coverageFor(project.mediaPlan, held.map(heldLicence), permission, await openOptions(db, held));
+    const gaps = lines.filter((l) => !l.covered);
+    reports.push({ trackId, lines, gaps: gaps.length, gapsWithOption: gaps.filter((l) => l.option).length });
   }
   return reports;
+}
+
+// Steps from the licences held that can still be used, with any order already exercising them.
+export async function openOptions(db: DB, licences: Licence[]): Promise<OpenOption[]> {
+  const out: OpenOption[] = [];
+  for (const l of licences) {
+    const ladder = l.terms.ladder;
+    if (!ladder || !optionsOpen(ladder)) continue;
+    for (const step of ladder.steps) {
+      const live = await db.one<{ id: string; status: string }>(
+        "SELECT id, status FROM orders WHERE ladder_ref = $1 AND status <> 'cancelled'",
+        [`${l.id}:${step.id}`],
+      );
+      // A released step order has its own licence, which the coverage check already counts.
+      if (live?.status === "released") continue;
+      out.push({ licenceId: l.id, step, pendingOrderId: live?.id });
+    }
+  }
+  return out;
 }

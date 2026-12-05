@@ -138,9 +138,16 @@ interface ComposerRow {
   name: string;
   city: string;
   permission_json: string;
+  ladder_json: string | null;
 }
 
-const composerFromRow = (r: ComposerRow): Composer => ({ id: r.id, name: r.name, city: r.city, permission: JSON.parse(r.permission_json) });
+const composerFromRow = (r: ComposerRow): Composer => ({
+  id: r.id,
+  name: r.name,
+  city: r.city,
+  permission: JSON.parse(r.permission_json),
+  ladder: r.ladder_json ? JSON.parse(r.ladder_json) : { steps: [], factor: 1 },
+});
 
 export async function listComposers(db: DB): Promise<Composer[]> {
   return (await db.query<ComposerRow>("SELECT * FROM composers ORDER BY name")).map(composerFromRow);

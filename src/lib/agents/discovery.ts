@@ -23,7 +23,7 @@ const SYSTEM = `You are the discovery agent for a music licensing service. Small
 Your job for one project:
 1. Read the project with read_project.
 2. Turn the user's media plan into licensable uses and save them with propose_uses. One line per channel and territory, with start and end dates.
-   Channels: youtube_ad (YouTube ads, pre-roll, bumpers), social_ad (paid Meta, Instagram, TikTok ads), web_video (organic video on the brand's own site or channels), tv, film.
+   Channels: youtube_ad (YouTube ads, pre-roll, bumpers), social_ad (paid Meta, Instagram, TikTok ads), web_video (organic video on the brand's own site or channels), ctv (connected TV: streaming ads on Roku, Hulu, YouTube on TV and similar), tv (linear broadcast TV), film.
    Territories: ISO 3166 alpha-2 country codes (DE, FR, US). Use "EU" only when the plan says EU-wide, and "WORLD" only for worldwide.
    Only include what the media plan says. Do not add uses it does not mention. If a date is missing, ask nothing; use today as the start and note the assumption.
    Put anything you cannot map (billboards, radio, unclear items) in notes.
@@ -142,7 +142,7 @@ const EXTRACT_SYSTEM = `You are the discovery agent for a music licensing servic
 
 1. Read the project with read_project.
 2. Save the uses with propose_uses. One line per channel and territory, with start and end dates.
-   Channels: youtube_ad (YouTube ads, pre-roll, bumpers), social_ad (paid Meta, Instagram, TikTok ads), web_video (organic video on the brand's own site or channels), tv, film.
+   Channels: youtube_ad (YouTube ads, pre-roll, bumpers), social_ad (paid Meta, Instagram, TikTok ads), web_video (organic video on the brand's own site or channels), ctv (connected TV: streaming ads on Roku, Hulu, YouTube on TV and similar), tv (linear broadcast TV), film.
    Territories: ISO 3166 alpha-2 country codes (DE, FR, US). Use "EU" only when the plan says EU-wide, and "WORLD" only for worldwide.
    Only include what the media plan says. If a date is missing, use today as the start and note the assumption. Put anything you cannot map in notes.
 

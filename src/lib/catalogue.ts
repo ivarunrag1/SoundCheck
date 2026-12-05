@@ -9,11 +9,20 @@ export const COMPOSERS: Composer[] = [
     name: "Meera Raghavan",
     city: "Chennai",
     permission: {
-      channels: ["youtube_ad", "social_ad", "web_video", "tv"],
+      channels: ["youtube_ad", "social_ad", "web_video", "ctv", "tv"],
       territories: ["WORLD"],
       allowsExclusive: false,
       allowsPolitical: false,
       documentRef: "DEMO-PERM-001",
+    },
+    ladder: {
+      steps: [
+        { kind: "add_channel", channel: "social_ad" },
+        { kind: "add_channel", channel: "ctv" },
+        { kind: "extend", months: 3 },
+        { kind: "expand", territory: "EU" },
+      ],
+      factor: 1,
     },
   },
   {
@@ -27,17 +36,34 @@ export const COMPOSERS: Composer[] = [
       allowsPolitical: false,
       documentRef: "DEMO-PERM-002",
     },
+    ladder: {
+      steps: [
+        { kind: "add_channel", channel: "social_ad" },
+        { kind: "extend", months: 3 },
+        { kind: "expand", territory: "EU" },
+      ],
+      factor: 1,
+    },
   },
   {
     id: "cmp_ananya",
     name: "Ananya Iyer",
     city: "Bengaluru",
     permission: {
-      channels: ["youtube_ad", "social_ad", "web_video", "tv", "film"],
+      channels: ["youtube_ad", "social_ad", "web_video", "ctv", "tv", "film"],
       territories: ["WORLD"],
       allowsExclusive: true,
       allowsPolitical: false,
       documentRef: "DEMO-PERM-003",
+    },
+    // Charges 10% above list for options, in exchange for locking them for 12 months.
+    ladder: {
+      steps: [
+        { kind: "add_channel", channel: "ctv" },
+        { kind: "extend", months: 6 },
+        { kind: "expand", territory: "WORLD" },
+      ],
+      factor: 1.1,
     },
   },
   {
@@ -50,6 +76,14 @@ export const COMPOSERS: Composer[] = [
       allowsExclusive: false,
       allowsPolitical: false,
       documentRef: "DEMO-PERM-004",
+    },
+    ladder: {
+      steps: [
+        { kind: "add_channel", channel: "web_video" },
+        { kind: "extend", months: 3 },
+        { kind: "expand", territory: "EU" },
+      ],
+      factor: 1,
     },
   },
 ];

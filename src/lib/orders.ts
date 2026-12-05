@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { getComposer, getTrack, logEvent, type DB } from "./db";
 import { newId, now } from "./ids";
+import { buildLadder } from "./ladder";
 import { checkOfferPrice, dollars, quote, PRICE_TABLE, type Quote } from "./pricing";
 import { getProject, isRepeatAgency } from "./projects";
 import { permissionCovers } from "./rules";
@@ -32,6 +33,8 @@ interface OrderRow {
   terms_locked_at: string | null;
   buyer_approved_at: string | null;
   stripe_checkout_session_id: string | null;
+  ladder_json: string | null;
+  ladder_ref: string | null;
   stripe_customer_id: string | null;
   stripe_payment_intent_id: string | null;
   amount_paid_cents: number | null;
@@ -64,6 +67,8 @@ function fromRow(r: OrderRow): Order {
     termsHash: r.terms_hash,
     termsLockedAt: r.terms_locked_at,
     buyerApprovedAt: r.buyer_approved_at,
+    ladder: r.ladder_json ? JSON.parse(r.ladder_json) : null,
+    ladderRef: r.ladder_ref,
     stripeCheckoutSessionId: r.stripe_checkout_session_id,
     stripeCustomerId: r.stripe_customer_id,
     stripePaymentIntentId: r.stripe_payment_intent_id,
@@ -136,16 +141,19 @@ export async function createDraftOrder(db: DB, input: DraftInput, actor: string)
   const t = now();
   const startDate = input.startDate && input.startDate > t.slice(0, 10) ? input.startDate : t.slice(0, 10);
   const description = await describe(db, input.trackId, input.uses, input.durationMonths, flags.exclusive);
+  // New licences come with the composer's pre-agreed expansion steps; upgrades do not.
+  const kind = input.kind ?? "one_off";
+  const ladder = kind === "one_off" && !flags.exclusive ? buildLadder(composer, { uses: input.uses, durationMonths: input.durationMonths, startDate }) : null;
   await db.run(
     `INSERT INTO orders (id, project_id, track_id, parent_order_id, kind, status, uses_json, duration_months, start_date,
-       exclusive, political, description, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+       exclusive, political, description, ladder_json, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [
     id,
     input.projectId,
     input.trackId,
     input.parentOrderId ?? null,
-    input.kind ?? "one_off",
+    kind,
     q.requiresHuman ? "pending_human" : "draft",
     JSON.stringify(input.uses),
     input.durationMonths,
@@ -153,6 +161,7 @@ export async function createDraftOrder(db: DB, input: DraftInput, actor: string)
     flags.exclusive ? 1 : 0,
     flags.political ? 1 : 0,
     description,
+    ladder ? JSON.stringify(ladder) : null,
     t,
     t,
     ],
@@ -169,6 +178,7 @@ export async function offerTerms(db: DB, orderId: string, priceCents: number, re
   if (!order) return { ok: false, reason: "Order not found" };
   if (order.termsLockedAt) return { ok: false, reason: "Terms are locked: the buyer has already accepted. A change needs a new order." };
   if (order.status !== "draft" && order.status !== "offered") return { ok: false, reason: `Order is ${order.status}; it cannot be priced` };
+  if (order.ladderRef) return { ok: false, reason: "This order uses a pre-agreed price from the licence's step ladder. It cannot be changed." };
 
   const q = quoteForOrder(order);
   // TV, film, exclusive and political orders are priced only by a person, before and after approval.
@@ -260,16 +270,12 @@ export function termsOf(o: Order): OrderTerms {
     currency: o.currency,
     // Only orders that have a start date hash it, so terms accepted before start dates existed still verify.
     ...(o.startDate ? { startDate: o.startDate } : {}),
+    // The ladder is part of the deal: accepting locks its prices with the rest of the terms.
+    ...(o.ladder ? { ladder: o.ladder } : {}),
   };
 }
 
-// Last day the licence covers: startDate + durationMonths, minus one day.
-export function licenceEndDate(startDate: string, durationMonths: number): string {
-  const d = new Date(`${startDate}T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + durationMonths);
-  d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
-}
+export { licenceEndDate } from "./rules";
 
 export function hashTerms(t: OrderTerms): string {
   return createHash("sha256").update(JSON.stringify(t)).digest("hex");

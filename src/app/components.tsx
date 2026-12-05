@@ -18,6 +18,7 @@ const CHANNEL_OPTIONS: { value: Channel; label: string }[] = [
   { value: "youtube_ad", label: "YouTube ad" },
   { value: "social_ad", label: "Social ad" },
   { value: "web_video", label: "Web video" },
+  { value: "ctv", label: "Connected TV" },
   { value: "tv", label: "TV" },
   { value: "film", label: "Film" },
 ];

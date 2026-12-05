@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { activeSubscription, creditBalance, creditCovers, findAgencyByName, type Agency } from "@/lib/credits";
 import { getComposer, getDb, getTrack } from "@/lib/db";
-import { dateRange, dateTime } from "@/lib/format";
+import { dateRange, dateTime, shortDate } from "@/lib/format";
 import { checkBillable, getOrder, licenceEndDate, listMessages, listOrdersForProject, quoteForOrder } from "@/lib/orders";
 import { dollars } from "@/lib/pricing";
 import { getProject } from "@/lib/projects";
@@ -93,7 +93,8 @@ export default async function OrderPage({
   const agency: Agency | null = await findAgencyByName(db, project.agencyName);
   const subscribed = agency ? await activeSubscription(db, agency.id) : null;
   const credits = agency ? await creditBalance(db, agency.id) : 0;
-  const canUseCredit = canNegotiate && creditCovers(order).ok;
+  // A pre-agreed step is bought at its locked price, so a credit (priced at list) cannot stand in for it.
+  const canUseCredit = canNegotiate && !order.ladderRef && creditCovers(order).ok;
   const licence = await getLicenceForOrder(db, id);
   const period = licence
     ? licencePeriod(licence, licence.issuedAt.slice(0, 10))
@@ -213,7 +214,11 @@ export default async function OrderPage({
         <h3>
           Approve <span className="gradient-text">{dollars(order.priceCents!)}</span> and these terms
         </h3>
-        <p className="muted">Accepting locks the price and terms. Any later change of use, territory or dates needs a new order.</p>
+        <p className="muted">
+          {order.ladderRef
+            ? "This price was pre-agreed when you accepted your licence, so there is nothing to negotiate. Accept, pay, and the licence is issued."
+            : "Accepting locks the price and terms. Any later change of use, territory or dates needs a new order."}
+        </p>
         <form action={acceptOrderAction} className="stack">
           <input type="hidden" name="orderId" value={order.id} />
           <AddressFields name={project.agencyName} address={agency?.billingAddress} />
@@ -374,6 +379,35 @@ export default async function OrderPage({
             )}
             <p className="hint description">{order.description}</p>
           </section>
+
+          {order.ladder && (
+            <section className="panel summary ladder-panel">
+              <div className="agent-label">Pre-agreed options</div>
+              <p className="hint">
+                {order.termsLockedAt
+                  ? `Locked prices if the campaign grows. Valid until ${shortDate(order.ladder.optionsUntil)}.`
+                  : "If the campaign grows, these prices apply. They lock when you accept."}
+              </p>
+              <ul className="ladder-list">
+                {order.ladder.steps.map((s) => (
+                  <li key={s.id}>
+                    <span className="small">{s.label}</span>
+                    <strong>{dollars(s.priceCents)}</strong>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {order.ladderRef && (
+            <section className="panel summary">
+              <div className="agent-label">Pre-agreed step</div>
+              <p className="small">
+                Uses a locked price from <Link href={`/licences/${order.ladderRef.split(":")[0]}`}>licence {order.ladderRef.split(":")[0]}</Link>.
+                No agent can change it.
+              </p>
+            </section>
+          )}
 
           {order.paidAt && (
             <section className="panel summary">

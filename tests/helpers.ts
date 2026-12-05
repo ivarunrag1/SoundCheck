@@ -18,7 +18,13 @@ export async function testDb(): Promise<DB> {
   const db = shared;
   await db.exec(`TRUNCATE ${TABLES} RESTART IDENTITY CASCADE`);
   for (const c of COMPOSERS) {
-    await db.run("INSERT INTO composers VALUES ($1, $2, $3, $4)", [c.id, c.name, c.city, JSON.stringify(c.permission)]);
+    await db.run("INSERT INTO composers (id, name, city, permission_json, ladder_json) VALUES ($1, $2, $3, $4, $5)", [
+      c.id,
+      c.name,
+      c.city,
+      JSON.stringify(c.permission),
+      JSON.stringify(c.ladder),
+    ]);
   }
   for (const t of TRACKS) {
     await db.run("INSERT INTO tracks VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [

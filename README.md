@@ -15,10 +15,10 @@ Agencies outside India license tracks by Indian composers from a catalogue we ho
 1. **Create a campaign folder:** a brief, an optional video and the media plan, pasted as you have it.
 2. **Discovery:** an agent turns the media plan into a list of uses (channel, territory, dates) and shortlists catalogue tracks the composer has permitted for those uses.
 3. **Confirm:** you check and confirm the list of uses. The licence covers only what you confirm.
-4. **Negotiate and approve:** a negotiation agent offers a price from the price table. You approve the price and terms, which locks them.
+4. **Negotiate and approve:** a negotiation agent offers a price from the price table. The licence also comes with the composer's **step ladder**: fixed prices for likely expansions. You approve the price, terms and ladder, which locks them.
 5. **Pay:** by card through Stripe Checkout, or with a credit from the agency subscription.
 6. **Release:** after a verified Stripe webhook, the release service re-checks every rule. It then unlocks the full track and issues a PDF licence certificate.
-7. **The plan changes:** paste the new media plan. The agent extracts the uses, you confirm them, and code compares them with your licences. Each gap is flagged with the reason, and one click creates an upgrade order for only the missing uses.
+7. **The plan changes:** paste the new media plan. The agent extracts the uses, you confirm them, and code compares them with your licences. Each gap is flagged with the reason. If a pre-agreed step covers it, one click buys it at the locked price. Any other gap gets an upgrade order for only the missing uses.
 
 TV, film, exclusive and political uses are never priced automatically. A person acting for the composer approves them.
 
@@ -38,9 +38,22 @@ flowchart LR
   I --> J[Track + PDF certificate]
   J --> K[Media plan changes]
   K --> L[Coverage check<br/>plain code]
-  L -->|gap| M[Upgrade order]
+  L -->|gap a step covers| N[Pre-agreed step<br/>locked price]
+  N --> E
+  L -->|other gap| M[Upgrade order]
   M --> D
 ```
+
+## Step-deal ladders
+
+Campaigns grow after the music is locked: a winning ad moves to Connected TV, a regional launch goes national, the run gets extended. Without agreed terms, that is the moment the rights holder has the most leverage and prices jump, so agencies often swap the track instead. Experienced producers avoid this with **step deals**, expansion prices agreed upfront. SoundCheck makes a step deal standard on every licence.
+
+1. **The composer sets a ladder once:** which expansions they will pre-sell and at what factor of list price. Examples: add a channel (social ads, Connected TV), extend the term, expand to the EU or worldwide.
+2. **Every new licence gets a priced ladder.** Code computes dollar prices for that exact licence from the price table, never below the floor. For example, on a 3-month YouTube licence in Germany: add Connected TV +$250, extend 3 months +$49, expand to the EU +$49.
+3. **Accepting the licence locks the ladder** into the terms fingerprint, valid for 12 months. It is printed on the certificate and shown on the licence page.
+4. **When the plan changes,** the coverage check matches each gap to a step. *Use pre-agreed price* creates an upgrade at the locked price: no negotiation, no human gate, and no agent can change it. The buyer still accepts and pays, and the release service still runs every check.
+
+Linear TV, film, exclusivity and political uses never go on a ladder; a person decides those case by case.
 
 ## Design principles
 
@@ -82,6 +95,7 @@ flowchart LR
 | YouTube ad | $49 | $39 | $99 | Automatic |
 | Social ad | $49 | $39 | $99 | Automatic |
 | Web video | $29 | $19 | $59 | Automatic |
+| Connected TV | $250 | $200 | $600 | Automatic |
 | TV | $400 | $300 | $900 | Human |
 | Film | $600 | $450 | $1,500 | Human |
 
@@ -149,8 +163,8 @@ Stripe sends buyers back to the production domain (`VERCEL_PROJECT_PRODUCTION_UR
 1. **Create a campaign and pick a track.** Paste a media plan such as "YouTube pre-roll, Germany, 1 March to 31 May 2027" and run the discovery agent. Confirm the uses, then request a licence for a shortlisted track.
 2. **Approve and pay.** Ask the negotiation agent for an offer, accept it, and pay with the test card.
 3. **Track and certificate appear** a few seconds after the webhook arrives.
-4. **Find a gap.** Under *Media plan changed?*, add "TV spot, France, April 2027" and confirm the uses. The coverage check flags it: *TV is not licensed*.
-5. **Pay for the upgrade.** Click *Upgrade to cover this gap*, approve it in the composer's-representative panel, accept, and pay.
+4. **Find a gap.** Under *Media plan changed?*, add "Connected TV ads, Germany, April to May 2027" and "TV spot, France, April 2027", then confirm the uses. The coverage check flags both gaps.
+5. **Close the gaps.** Connected TV is on the licence's step ladder, so click *Use pre-agreed price*: the locked $250, then accept and pay. TV isn't on a ladder, so use *Upgrade*, approve it in the composer's-representative panel, accept, and pay.
 6. **Subscribe and use a credit.** Open *Agency account*, subscribe, then use *Use 1 licence credit* on a YouTube-only order.
 
 **Trust moments:**
@@ -160,7 +174,7 @@ Stripe sends buyers back to the production domain (`VERCEL_PROJECT_PRODUCTION_UR
 
 ## Tests
 
-87 tests (Vitest) cover the rules without calling any external API. They run against a real Postgres (in-memory PGlite), and webhook tests sign their payloads with the Stripe SDK's test signature helper. The five tests the brief requires:
+100 tests (Vitest) cover the rules without calling any external API. They run against a real Postgres (in-memory PGlite), and webhook tests sign their payloads with the Stripe SDK's test signature helper. The five tests the brief requires:
 
 | Requirement | Where |
 |---|---|
@@ -170,7 +184,7 @@ Stripe sends buyers back to the production domain (`VERCEL_PROJECT_PRODUCTION_UR
 | A wrong amount releases nothing | `tests/payments.test.ts`, `tests/release.test.ts` |
 | An uncovered use is flagged | `tests/coverage.test.ts` |
 
-Other tests cover forged and altered webhooks, terms changed after acceptance, composer permission withdrawn, human approval limits, upgrade orders, credit grants and spends, a subscription lapsing between acceptance and release, two releases racing for the same order, two orders racing for the last credit, and each agent's exact tool list.
+Other tests cover forged and altered webhooks, terms changed after acceptance, composer permission withdrawn, human approval limits, upgrade orders, credit grants and spends, a subscription lapsing between acceptance and release, two releases racing for the same order, two orders racing for the last credit, step-ladder pricing and locking, using a step twice, expired option windows, and each agent's exact tool list.
 
 ## Tech stack
 
@@ -192,7 +206,8 @@ src/
     payments.ts           Verified webhook handling
     release.ts            Release service
     coverage.ts           Coverage check
-    upgrades.ts           Gap to upgrade order
+    ladder.ts             Step-deal ladders: pricing and matching gaps to steps
+    upgrades.ts           Gap to upgrade order, and using a pre-agreed step
     credits.ts  plan.ts   Subscription, credit ledger, plan
     certificate.ts        PDF licence certificate
     db.ts  schema.ts      Postgres access (Neon or PGlite) and schema

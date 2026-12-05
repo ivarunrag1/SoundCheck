@@ -1,6 +1,7 @@
 // Shared domain types. Money is always integer cents.
 
-export const CHANNELS = ["youtube_ad", "social_ad", "web_video", "tv", "film"] as const;
+// ctv is connected TV (streaming ads); tv is linear broadcast, which always needs a person.
+export const CHANNELS = ["youtube_ad", "social_ad", "web_video", "ctv", "tv", "film"] as const;
 export type Channel = (typeof CHANNELS)[number];
 
 // A territory is an ISO 3166 alpha-2 country code, or a region: "EU" or "WORLD".
@@ -24,11 +25,40 @@ export interface ComposerPermission {
   documentRef: string;
 }
 
+// The expansion steps a composer pre-agrees to sell with every licence ("step deal").
+export type LadderStepKind =
+  | { kind: "add_channel"; channel: Channel } // the same territories and dates, another channel
+  | { kind: "extend"; months: DurationMonths } // the same uses, for longer
+  | { kind: "expand"; territory: "EU" | "WORLD" }; // the same channels, a wider territory
+
+export interface LadderTemplate {
+  steps: LadderStepKind[];
+  // Multiplier on the price table's list price for pre-agreed steps. Never priced below the floor.
+  factor: number;
+}
+
+// One step of a ladder, priced in dollars for a specific licence.
+export interface LadderStep {
+  id: string; // stable within the ladder, e.g. "add_channel:ctv"
+  label: string;
+  uses: Use[];
+  startDate: string; // YYYY-MM-DD
+  durationMonths: DurationMonths;
+  priceCents: number;
+}
+
+// The ladder attached to an order. It locks with the terms when the buyer accepts.
+export interface Ladder {
+  steps: LadderStep[];
+  optionsUntil: string; // last day a step can be used, YYYY-MM-DD
+}
+
 export interface Composer {
   id: string;
   name: string;
   city: string;
   permission: ComposerPermission;
+  ladder: LadderTemplate;
 }
 
 export interface Track {
@@ -63,6 +93,7 @@ export interface OrderTerms {
   priceCents: number;
   currency: "usd";
   startDate?: string; // absent on orders created before start dates existed
+  ladder?: Ladder; // absent on orders without pre-agreed steps
 }
 
 // The structured record agents hand over. Not chat history.
@@ -88,6 +119,8 @@ export interface Order {
   termsHash: string | null;
   termsLockedAt: string | null;
   buyerApprovedAt: string | null;
+  ladder: Ladder | null; // pre-agreed expansion steps offered with this order
+  ladderRef: string | null; // set when this order exercises a step: "<licenceId>:<stepId>"
   stripeCheckoutSessionId: string | null;
   stripeCustomerId: string | null;
   stripePaymentIntentId: string | null;

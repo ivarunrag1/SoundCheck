@@ -110,9 +110,10 @@ describe("upgrade from coverage gaps", () => {
 
   it("prices automatic upgrades from the price table, like any order", async () => {
     const { db, project } = await campaignWithTvGap();
+    // Web video is not on Meera's ladder, so it goes through a normal upgrade.
     await confirmMediaPlan(db, project.id, [
       { channel: "youtube_ad", territory: "DE", startDate: "2099-03-01", endDate: "2099-05-31" },
-      { channel: "social_ad", territory: "DE", startDate: "2099-03-01", endDate: "2099-04-30" },
+      { channel: "web_video", territory: "DE", startDate: "2099-03-01", endDate: "2099-04-30" },
     ]);
     const { order } = await createUpgradeOrder(db, project.id, "trk_monsoon_pulse");
     expect(order.status).toBe("draft");

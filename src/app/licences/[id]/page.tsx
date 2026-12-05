@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getComposer, getDb, getTrack } from "@/lib/db";
-import { channelLabel, dateRange, dateTime, territoryName } from "@/lib/format";
+import { channelLabel, dateRange, dateTime, shortDate, territoryName } from "@/lib/format";
 import { getOrder } from "@/lib/orders";
 import { dollars } from "@/lib/pricing";
 import { getProject } from "@/lib/projects";
 import { getLicence, licencePeriod } from "@/lib/release";
+import { exerciseStepAction } from "../../actions";
+import { SubmitButton } from "../../components";
 import { Crumbs, KeyValues } from "../../ui";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +25,16 @@ export default async function LicencePage({ params }: { params: Promise<{ id: st
   const composer = (await getComposer(db, track.composerId))!;
   const period = licencePeriod(licence, licence.issuedAt.slice(0, 10));
   const today = new Date().toISOString().slice(0, 10);
+  const ladder = licence.terms.ladder;
+  const stepOrders = new Map(
+    (
+      await db.query<{ ladder_ref: string; id: string; status: string }>(
+        "SELECT ladder_ref, id, status FROM orders WHERE ladder_ref LIKE $1 AND status <> 'cancelled'",
+        [`${licence.id}:%`],
+      )
+    ).map((r) => [r.ladder_ref.split(":").slice(1).join(":"), r]),
+  );
+  const optionsOpen = !!ladder && today <= ladder.optionsUntil;
   const state = today < period.start ? { label: "Starts later", tone: "offered" } : today > period.end ? { label: "Expired", tone: "cancelled" } : { label: "Active", tone: "released" };
 
   return (
@@ -61,6 +73,43 @@ export default async function LicencePage({ params }: { params: Promise<{ id: st
             ))}
           </ul>
         </div>
+
+        {ladder && (
+          <div className="cert-options">
+            <div className="row spread">
+              <span className="hint">Pre-agreed options · step deal</span>
+              <span className="hint">{optionsOpen ? `Valid until ${shortDate(ladder.optionsUntil)}` : `Expired ${shortDate(ladder.optionsUntil)}`}</span>
+            </div>
+            <ul className="ladder-list big">
+              {ladder.steps.map((step) => {
+                const o = stepOrders.get(step.id);
+                return (
+                  <li key={step.id}>
+                    <span>{step.label}</span>
+                    <strong>{dollars(step.priceCents)}</strong>
+                    {o ? (
+                      <Link href={`/orders/${o.id}`} className="small">
+                        {o.status === "released" ? "Licensed" : "In progress"} →
+                      </Link>
+                    ) : optionsOpen ? (
+                      <form action={exerciseStepAction}>
+                        <input type="hidden" name="licenceId" value={licence.id} />
+                        <input type="hidden" name="stepId" value={step.id} />
+                        <input type="hidden" name="from" value={`/licences/${licence.id}`} />
+                        <SubmitButton className="small secondary" pendingText="…">
+                          Use
+                        </SubmitButton>
+                      </form>
+                    ) : (
+                      <span className="hint">Expired</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="hint">Prices were locked when the licence was accepted. Using one creates an upgrade at that price, with nothing to negotiate.</p>
+          </div>
+        )}
 
         <KeyValues
           rows={[

@@ -146,6 +146,15 @@ CREATE TABLE IF NOT EXISTS account_messages (
   created_at TEXT NOT NULL
 );
 
+-- Step-deal ladders (added after first release; idempotent for existing databases).
+-- composers.ladder_json: the composer's ladder template. orders.ladder_json: the priced ladder
+-- offered with an order. orders.ladder_ref: "<licenceId>:<stepId>" when an order exercises a step.
+ALTER TABLE composers ADD COLUMN IF NOT EXISTS ladder_json TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS ladder_json TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS ladder_ref TEXT;
+-- One live order per exercised step; a cancelled one frees the step again.
+CREATE UNIQUE INDEX IF NOT EXISTS orders_ladder_ref_live ON orders (ladder_ref) WHERE ladder_ref IS NOT NULL AND status <> 'cancelled';
+
 -- Stripe event ids already handled.
 CREATE TABLE IF NOT EXISTS webhook_events (
   event_id TEXT PRIMARY KEY,

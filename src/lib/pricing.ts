@@ -17,6 +17,7 @@ export const PRICE_TABLE: Record<Channel, ChannelPrice> = {
   youtube_ad: { label: "YouTube ad", baseCents: 4900, floorCents: 3900, ceilingCents: 9900, requiresHuman: false },
   social_ad: { label: "Social ad (Meta, TikTok)", baseCents: 4900, floorCents: 3900, ceilingCents: 9900, requiresHuman: false },
   web_video: { label: "Web video (organic)", baseCents: 2900, floorCents: 1900, ceilingCents: 5900, requiresHuman: false },
+  ctv: { label: "Connected TV", baseCents: 25000, floorCents: 20000, ceilingCents: 60000, requiresHuman: false },
   tv: { label: "TV", baseCents: 40000, floorCents: 30000, ceilingCents: 90000, requiresHuman: true },
   film: { label: "Film", baseCents: 60000, floorCents: 45000, ceilingCents: 150000, requiresHuman: true },
 };

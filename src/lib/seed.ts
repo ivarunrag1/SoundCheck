@@ -13,9 +13,10 @@ export async function seedCatalogue(db: DB, opts: { onlyIfEmpty?: boolean } = {}
   }
   for (const c of COMPOSERS) {
     await db.run(
-      `INSERT INTO composers (id, name, city, permission_json) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, city = EXCLUDED.city, permission_json = EXCLUDED.permission_json`,
-      [c.id, c.name, c.city, JSON.stringify(c.permission)],
+      `INSERT INTO composers (id, name, city, permission_json, ladder_json) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, city = EXCLUDED.city, permission_json = EXCLUDED.permission_json,
+         ladder_json = EXCLUDED.ladder_json`,
+      [c.id, c.name, c.city, JSON.stringify(c.permission), JSON.stringify(c.ladder)],
     );
   }
   for (const t of TRACKS) {

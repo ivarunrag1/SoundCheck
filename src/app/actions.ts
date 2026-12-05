@@ -13,7 +13,7 @@ import { acceptWithCredit, setAgencyBilling } from "@/lib/credits";
 import { ensureCertificate } from "@/lib/certificate";
 import { releaseOrder } from "@/lib/release";
 import { acceptOrder, approveByHuman, createDraftOrder, declineByHuman } from "@/lib/orders";
-import { createUpgradeOrder } from "@/lib/upgrades";
+import { createUpgradeOrder, exerciseStep } from "@/lib/upgrades";
 import { appUrl, getStripe } from "@/lib/stripe";
 import { putFile } from "@/lib/storage";
 import { confirmMediaPlan, createProject, getProject, setVideoPath, updateMediaPlanText } from "@/lib/projects";
@@ -240,4 +240,12 @@ export async function useCreditAction(form: FormData) {
   if (!result.ok) back(`/orders/${orderId}`, `Release blocked: ${result.failures.join("; ")}`);
   await ensureCertificate(db, result.licence.id);
   back(`/orders/${orderId}`);
+}
+
+// Uses a pre-agreed step from a licence's ladder: an upgrade order at the locked price, ready to accept.
+export async function exerciseStepAction(form: FormData) {
+  const from = str(form, "from") || "/";
+  const r = await exerciseStep(await getDb(), str(form, "licenceId"), str(form, "stepId"), "buyer");
+  if (!r.ok) back(from, r.reason);
+  redirect(`/orders/${r.order.id}`);
 }

@@ -65,3 +65,17 @@ export function monthsBetween(start: string, end: string): number {
   if (b.getUTCDate() >= a.getUTCDate()) months += 1;
   return Math.max(1, months);
 }
+
+// Last day the licence covers: startDate + durationMonths, minus one day.
+export function licenceEndDate(startDate: string, durationMonths: number): string {
+  const d = new Date(`${startDate}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + durationMonths);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}

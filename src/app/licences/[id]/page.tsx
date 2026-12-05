@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getComposer, getDb, getTrack } from "@/lib/db";
+import { channelLabel, dateRange, dateTime, territoryName } from "@/lib/format";
 import { getOrder } from "@/lib/orders";
-import { PRICE_TABLE, dollars } from "@/lib/pricing";
+import { dollars } from "@/lib/pricing";
 import { getProject } from "@/lib/projects";
 import { getLicence, licencePeriod } from "@/lib/release";
+import { Crumbs, KeyValues } from "../../ui";
 
 export const dynamic = "force-dynamic";
 
@@ -21,59 +23,71 @@ export default async function LicencePage({ params }: { params: Promise<{ id: st
   const composer = getComposer(db, track.composerId)!;
   const period = licencePeriod(licence, licence.issuedAt.slice(0, 10));
   const today = new Date().toISOString().slice(0, 10);
-  const state = today < period.start ? "Not started yet" : today > period.end ? "Expired" : "Active";
+  const state = today < period.start ? { label: "Starts later", tone: "offered" } : today > period.end ? { label: "Expired", tone: "cancelled" } : { label: "Active", tone: "released" };
 
   return (
     <>
-      <p className="crumbs">
-        <Link href="/">Campaigns</Link> / <Link href={`/projects/${project.id}`}>{project.name}</Link> /
-      </p>
-      <div className="row">
-        <h1>Licence {licence.id}</h1>
-        <span className={`pill ${state === "Expired" ? "" : "released"}`}>{state}</span>
-      </div>
-      <p className="ok">Valid licence issued {new Date(licence.issuedAt).toLocaleString()} after verified payment.</p>
+      <Crumbs items={[{ href: "/", label: "Campaigns" }, { href: `/projects/${project.id}`, label: project.name }]} />
 
-      <section className="grid2">
-        <div className="panel">
-          <h3>What it covers</h3>
-          <dl className="record">
-            <dt>Track</dt>
-            <dd>
-              {track.title} — {composer.name}
-            </dd>
-            <dt>Uses</dt>
-            <dd>{licence.terms.uses.map((u) => `${PRICE_TABLE[u.channel].label} in ${u.territory}`).join(", ")}</dd>
-            <dt>Period</dt>
-            <dd>
-              {period.start} to {period.end} ({licence.terms.durationMonths} months)
-            </dd>
-            <dt>Exclusive</dt>
-            <dd>{licence.terms.exclusive ? "Yes" : "No"}</dd>
-            <dt>Licensee</dt>
-            <dd>{order.buyerName}</dd>
-            <dt>Fee</dt>
-            <dd>{dollars(licence.terms.priceCents)}</dd>
-          </dl>
+      <article className="certificate">
+        <div className="cert-head">
+          <div>
+            <div className="eyebrow">Music synchronisation licence</div>
+            <h1>{track.title}</h1>
+            <div className="muted">
+              by {composer.name}, {composer.city}
+            </div>
+          </div>
+          <div className="cert-badge">
+            <span className={`pill ${state.tone}`}>{state.label}</span>
+            <span className="hint">Verified · issued after confirmed payment</span>
+          </div>
         </div>
-        <div className="panel">
-          <h3>Downloads</h3>
-          <p>
-            <a className="button" href={`/licences/${licence.id}/track`}>
-              Download track (WAV)
-            </a>
-          </p>
-          <p>
-            <a href={`/licences/${licence.id}/certificate`} target="_blank" rel="noreferrer">
-              View certificate (PDF)
-            </a>{" "}
-            · <a href={`/licences/${licence.id}/certificate?download`}>Download</a>
-          </p>
+
+        <div className="cert-period">
+          <span className="hint">Licence period</span>
+          <strong>{dateRange(period.start, period.end)}</strong>
+          <span className="hint">{licence.terms.durationMonths} months · {licence.terms.exclusive ? "exclusive" : "non-exclusive"}</span>
         </div>
-      </section>
+
+        <div className="cert-uses">
+          <span className="hint">Licensed uses</span>
+          <ul>
+            {licence.terms.uses.map((u) => (
+              <li key={`${u.channel}|${u.territory}`}>
+                <strong>{channelLabel(u.channel)}</strong>
+                <span>{territoryName(u.territory)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <KeyValues
+          rows={[
+            ["Licence number", <code key="id">{licence.id}</code>],
+            ["Licensee", order.buyerName ?? "—"],
+            ["Campaign", `${project.name} (${project.agencyName})`],
+            ["Fee", order.kind === "credit" ? "1 licence credit" : dollars(licence.terms.priceCents)],
+            ["Issued", dateTime(licence.issuedAt)],
+            ["Composer permission", composer.permission.documentRef],
+          ]}
+        />
+
+        <div className="row cert-actions">
+          <a className="button" href={`/licences/${licence.id}/track`}>
+            Download track (WAV)
+          </a>
+          <a className="button secondary-link" href={`/licences/${licence.id}/certificate`} target="_blank" rel="noreferrer">
+            View certificate (PDF)
+          </a>
+          <a href={`/licences/${licence.id}/certificate?download`}>Download PDF</a>
+          <Link href={`/orders/${order.id}`}>Order</Link>
+        </div>
+      </article>
+
       <p className="notice">
-        This licence covers only the uses listed, from the media plan the licensee confirmed. It cannot see where the video is
-        later published.
+        This licence covers only the uses listed, from the media plan the licensee confirmed. It cannot see where the video is later
+        published.
       </p>
     </>
   );

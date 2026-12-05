@@ -1,11 +1,31 @@
 import Link from "next/link";
+import { checkCoverage } from "@/lib/coverage";
 import { getDb } from "@/lib/db";
+import { listOrdersForProject } from "@/lib/orders";
 import { listProjects } from "@/lib/projects";
+import { listLicencesForProject } from "@/lib/release";
+import type { Project } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
+// The one thing each campaign needs next, in plain words.
+function campaignState(p: Project, db: ReturnType<typeof getDb>): { label: string; tone: string } {
+  const licences = listLicencesForProject(db, p.id);
+  if (licences.length) {
+    const gaps = checkCoverage(db, p.id).reduce((n, r) => n + r.gaps, 0);
+    return gaps ? { label: `${gaps} gap${gaps > 1 ? "s" : ""} to cover`, tone: "gap" } : { label: "Fully covered", tone: "released" };
+  }
+  const orders = listOrdersForProject(db, p.id);
+  if (orders.some((o) => o.status === "pending_human")) return { label: "Awaiting approval", tone: "pending_human" };
+  if (orders.length) return { label: "Order in progress", tone: "offered" };
+  if (p.mediaPlanConfirmedAt) return { label: "Choose a track", tone: "" };
+  if (p.discovery) return { label: "Confirm uses", tone: "" };
+  return { label: "Run discovery", tone: "" };
+}
+
 export default function Home() {
-  const projects = listProjects(getDb());
+  const db = getDb();
+  const projects = listProjects(db);
   return (
     <>
       <section className="hero">
@@ -35,10 +55,10 @@ export default function Home() {
         </ol>
       </section>
 
-      <div className="row spread">
+      <div className="section-head">
         <h2>Your campaigns</h2>
         {projects.length > 0 && (
-          <Link className="button secondary-link" href="/projects/new">
+          <Link className="button secondary-link small-link" href="/projects/new">
             New campaign
           </Link>
         )}
@@ -46,15 +66,22 @@ export default function Home() {
       {projects.length === 0 ? (
         <p className="empty">No campaigns yet. Start one to find a track and license it.</p>
       ) : (
-        <ul className="cards">
-          {projects.map((p) => (
-            <li key={p.id}>
-              <Link href={`/projects/${p.id}`}>{p.name}</Link>
-              <div className="muted small">
-                {p.agencyName} · {p.mediaPlanConfirmedAt ? `${p.mediaPlan.length} confirmed uses` : "uses not confirmed"}
-              </div>
-            </li>
-          ))}
+        <ul className="campaign-grid">
+          {projects.map((p) => {
+            const s = campaignState(p, db);
+            return (
+              <li key={p.id}>
+                <Link href={`/projects/${p.id}`} className="campaign-card">
+                  <span className="eyebrow">{p.agencyName}</span>
+                  <strong>{p.name}</strong>
+                  <span className="campaign-foot">
+                    <span className="hint">{p.mediaPlanConfirmedAt ? `${p.mediaPlan.length} uses` : "Uses not confirmed"}</span>
+                    <span className={`pill ${s.tone}`}>{s.label}</span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </>

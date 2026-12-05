@@ -1,0 +1,97 @@
+// SQLite schema. JSON columns hold structured values (uses, permissions, media plan).
+// Subscription and credit tables are added in step 6, after the Stripe credits decision.
+
+export const SCHEMA = `
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS composers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  city TEXT NOT NULL,
+  permission_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tracks (
+  id TEXT PRIMARY KEY,
+  composer_id TEXT NOT NULL REFERENCES composers(id),
+  title TEXT NOT NULL,
+  mood TEXT NOT NULL,
+  tags_json TEXT NOT NULL,
+  bpm INTEGER NOT NULL,
+  duration_sec INTEGER NOT NULL,
+  file_path TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  brief TEXT NOT NULL,
+  video_path TEXT,
+  media_plan_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  track_id TEXT NOT NULL REFERENCES tracks(id),
+  parent_order_id TEXT REFERENCES orders(id),
+  kind TEXT NOT NULL CHECK (kind IN ('one_off', 'upgrade', 'credit')),
+  status TEXT NOT NULL CHECK (status IN ('draft', 'pending_human', 'offered', 'accepted', 'paid', 'released', 'cancelled')),
+  uses_json TEXT NOT NULL,
+  duration_months INTEGER NOT NULL,
+  exclusive INTEGER NOT NULL DEFAULT 0,
+  political INTEGER NOT NULL DEFAULT 0,
+  buyer_name TEXT,
+  billing_country TEXT CHECK (billing_country IS NULL OR length(billing_country) = 2),
+  billing_address_json TEXT,
+  description TEXT,
+  price_cents INTEGER CHECK (price_cents IS NULL OR price_cents > 0),
+  currency TEXT NOT NULL DEFAULT 'usd',
+  price_reason TEXT,
+  terms_hash TEXT,
+  terms_locked_at TEXT,
+  buyer_approved_at TEXT,
+  stripe_checkout_session_id TEXT UNIQUE,
+  paid_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- One licence per order: the UNIQUE constraint makes repeated webhooks harmless.
+CREATE TABLE IF NOT EXISTS licences (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL UNIQUE REFERENCES orders(id),
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  track_id TEXT NOT NULL REFERENCES tracks(id),
+  terms_json TEXT NOT NULL,
+  certificate_path TEXT,
+  issued_at TEXT NOT NULL
+);
+
+-- Every price and its reason.
+CREATE TABLE IF NOT EXISTS price_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id TEXT NOT NULL REFERENCES orders(id),
+  price_cents INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- Releases, refusals and other events worth auditing.
+CREATE TABLE IF NOT EXISTS event_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id TEXT REFERENCES orders(id),
+  kind TEXT NOT NULL,
+  detail_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- Stripe event ids already handled.
+CREATE TABLE IF NOT EXISTS webhook_events (
+  event_id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  received_at TEXT NOT NULL
+);
+`;

@@ -1,9 +1,11 @@
 // POST /webhook — Stripe sends events here. The signature is verified on the raw body before
 // anything else is read.
 
+import { ensureCertificate } from "@/lib/certificate";
 import { getDb } from "@/lib/db";
-import { handleStripeEvent, verifyStripeEvent } from "@/lib/payments";
+import { verifyStripeEvent } from "@/lib/payments";
 import { getStripe, getWebhookSecret } from "@/lib/stripe";
+import { processStripeEvent } from "@/lib/webhook";
 
 export const dynamic = "force-dynamic";
 
@@ -17,8 +19,15 @@ export async function POST(req: Request) {
     return new Response("Invalid signature", { status: 400 });
   }
 
-  const result = handleStripeEvent(getDb(), event);
+  const db = getDb();
+  const { result, release } = processStripeEvent(db, event);
   console.log(`Webhook ${event.type} ${event.id}: ${result.outcome}`);
+  if (release?.ok) {
+    await ensureCertificate(db, release.licence.id).catch((err) => console.error("Certificate failed:", err));
+    console.log(`Licence ${release.licence.id}${release.alreadyIssued ? " (already issued)" : " issued"}`);
+  } else if (release) {
+    console.warn(`Release blocked: ${release.failures.join("; ")}`);
+  }
   // A rejected payment is still a delivered event; it is logged for a human, so Stripe need not retry.
   return Response.json({ received: true, outcome: result.outcome });
 }

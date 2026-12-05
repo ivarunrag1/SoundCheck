@@ -22,6 +22,7 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
   ["orders", "stripe_payment_intent_id", "TEXT"],
   ["orders", "amount_paid_cents", "INTEGER"],
   ["orders", "currency_paid", "TEXT"],
+  ["orders", "start_date", "TEXT"],
 ];
 
 function migrate(db: Database.Database): void {

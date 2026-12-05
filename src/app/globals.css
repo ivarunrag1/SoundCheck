@@ -166,3 +166,4 @@ dl.record dd { margin: 0; }
 .msg .pre { margin: 0; }
 .compose { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
 .compose textarea { flex: 1; }
+.button.secondary-link { background: transparent; color: var(--accent); border: 1px solid var(--accent); }

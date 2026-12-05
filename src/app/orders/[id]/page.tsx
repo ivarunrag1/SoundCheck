@@ -4,7 +4,8 @@ import { getComposer, getDb, getTrack } from "@/lib/db";
 import { checkBillable, getOrder, listMessages, listOrdersForProject, quoteForOrder } from "@/lib/orders";
 import { dollars, PRICE_TABLE } from "@/lib/pricing";
 import { getProject } from "@/lib/projects";
-import { acceptOrderAction, negotiateAction, payAction } from "../../actions";
+import { getLicenceForOrder, licencePeriod } from "@/lib/release";
+import { acceptOrderAction, negotiateAction, payAction, releaseAction } from "../../actions";
 import { PaymentWatcher, SubmitButton } from "../../components";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,12 @@ export default async function OrderPage({
   const children = listOrdersForProject(db, project.id).filter((o) => o.parentOrderId === id);
   const billable = checkBillable(order);
   const canNegotiate = order.status === "draft" || order.status === "offered";
+  const licence = getLicenceForOrder(db, id);
+  const period = licence ? licencePeriod(licence, licence.issuedAt.slice(0, 10)) : null;
+  const blocked = db
+    .prepare("SELECT detail_json FROM event_log WHERE order_id = ? AND kind = 'release_blocked' ORDER BY id DESC LIMIT 1")
+    .get(id) as { detail_json: string } | undefined;
+  const blockedFailures: string[] = blocked ? JSON.parse(blocked.detail_json).failures : [];
 
   return (
     <>
@@ -207,7 +214,48 @@ export default async function OrderPage({
           <p className="muted small">
             Payment {order.stripePaymentIntentId} · Checkout session {order.stripeCheckoutSessionId}
           </p>
-          {order.status === "paid" && <p className="muted">The track and licence certificate are released in step 3.</p>}
+        </section>
+      )}
+
+      {licence && period && (
+        <section className="panel">
+          <h3>Licence issued</h3>
+          <p className="ok">
+            Licence <Link href={`/licences/${licence.id}`}>{licence.id}</Link> covers these uses from {period.start} to {period.end}.
+          </p>
+          <div className="row">
+            <a className="button" href={`/licences/${licence.id}/track`}>
+              Download track (WAV)
+            </a>
+            <a className="button secondary-link" href={`/licences/${licence.id}/certificate`} target="_blank" rel="noreferrer">
+              Licence certificate (PDF)
+            </a>
+          </div>
+        </section>
+      )}
+
+      {order.status === "paid" && !licence && (
+        <section className="panel">
+          <h3>Release</h3>
+          {blockedFailures.length > 0 ? (
+            <>
+              <p>The release service did not issue a licence. A person needs to look at this:</p>
+              <ul className="error">
+                {blockedFailures.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="muted">Paid. The licence has not been issued yet.</p>
+          )}
+          <form action={releaseAction}>
+            <input type="hidden" name="orderId" value={order.id} />
+            <SubmitButton className="secondary" pendingText="Checking…">
+              Run release checks
+            </SubmitButton>
+          </form>
+          <p className="muted small">Runs the same checks as the webhook. It cannot skip any of them.</p>
         </section>
       )}
 

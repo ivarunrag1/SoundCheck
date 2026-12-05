@@ -18,6 +18,7 @@ interface OrderRow {
   status: Order["status"];
   uses_json: string;
   duration_months: number;
+  start_date: string | null;
   exclusive: number;
   political: number;
   buyer_name: string | null;
@@ -50,6 +51,7 @@ function fromRow(r: OrderRow): Order {
     status: r.status,
     uses: JSON.parse(r.uses_json),
     durationMonths: r.duration_months as DurationMonths,
+    startDate: r.start_date,
     exclusive: r.exclusive === 1,
     political: r.political === 1,
     buyerName: r.buyer_name,
@@ -104,6 +106,7 @@ export interface DraftInput {
   trackId: string;
   uses: Use[];
   durationMonths: DurationMonths;
+  startDate?: string; // defaults to today
   exclusive?: boolean;
   political?: boolean;
   kind?: OrderKind;
@@ -127,10 +130,11 @@ export function createDraftOrder(db: DB, input: DraftInput, actor: string): Orde
   const q = quoteForOrder({ uses: input.uses, durationMonths: input.durationMonths, ...flags });
   const id = newId("ord");
   const t = now();
+  const startDate = input.startDate && input.startDate > t.slice(0, 10) ? input.startDate : t.slice(0, 10);
   db.prepare(
-    `INSERT INTO orders (id, project_id, track_id, parent_order_id, kind, status, uses_json, duration_months,
+    `INSERT INTO orders (id, project_id, track_id, parent_order_id, kind, status, uses_json, duration_months, start_date,
        exclusive, political, description, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.projectId,
@@ -140,6 +144,7 @@ export function createDraftOrder(db: DB, input: DraftInput, actor: string): Orde
     q.requiresHuman ? "pending_human" : "draft",
     JSON.stringify(input.uses),
     input.durationMonths,
+    startDate,
     flags.exclusive ? 1 : 0,
     flags.political ? 1 : 0,
     describe(db, input.trackId, input.uses, input.durationMonths, flags.exclusive),
@@ -199,7 +204,17 @@ export function termsOf(o: Order): OrderTerms {
     political: o.political,
     priceCents: o.priceCents,
     currency: o.currency,
+    // Only orders that have a start date hash it, so terms accepted before start dates existed still verify.
+    ...(o.startDate ? { startDate: o.startDate } : {}),
   };
+}
+
+// Last day the licence covers: startDate + durationMonths, minus one day.
+export function licenceEndDate(startDate: string, durationMonths: number): string {
+  const d = new Date(`${startDate}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + durationMonths);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
 }
 
 export function hashTerms(t: OrderTerms): string {

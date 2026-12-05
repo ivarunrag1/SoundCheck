@@ -62,6 +62,7 @@ export interface OrderTerms {
   political: boolean;
   priceCents: number;
   currency: "usd";
+  startDate?: string; // absent on orders created before start dates existed
 }
 
 // The structured record agents hand over. Not chat history.
@@ -74,6 +75,7 @@ export interface Order {
   status: OrderStatus;
   uses: Use[];
   durationMonths: DurationMonths;
+  startDate: string | null; // YYYY-MM-DD; the licence runs from here for durationMonths
   exclusive: boolean;
   political: boolean;
   buyerName: string | null;

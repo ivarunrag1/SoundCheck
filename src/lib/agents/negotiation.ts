@@ -91,7 +91,17 @@ export function negotiationTools(db: DB, orderId: string): AgentTool[] {
         const kind = parent.status === "paid" || parent.status === "released" ? "upgrade" : "one_off";
         const o = createDraftOrder(
           db,
-          { projectId: parent.projectId, trackId: parent.trackId, uses, durationMonths, exclusive, political, kind, parentOrderId: parent.id },
+          {
+            projectId: parent.projectId,
+            trackId: parent.trackId,
+            uses,
+            durationMonths,
+            startDate: parent.startDate ?? undefined,
+            exclusive,
+            political,
+            kind,
+            parentOrderId: parent.id,
+          },
           "negotiation_agent",
         );
         const q = quoteForOrder(o);

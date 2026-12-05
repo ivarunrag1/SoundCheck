@@ -9,6 +9,8 @@ import { runDiscovery } from "@/lib/agents/discovery";
 import { runNegotiationTurn } from "@/lib/agents/negotiation";
 import { agentErrorMessage } from "@/lib/agents/runtime";
 import { startCheckout } from "@/lib/billing";
+import { ensureCertificate } from "@/lib/certificate";
+import { releaseOrder } from "@/lib/release";
 import { acceptOrder, createDraftOrder } from "@/lib/orders";
 import { appUrl, getStripe } from "@/lib/stripe";
 import { confirmMediaPlan, createProject, getProject, setVideoPath } from "@/lib/projects";
@@ -86,6 +88,7 @@ export async function requestLicenceAction(form: FormData) {
         trackId: str(form, "trackId"),
         uses: usesFromLines(project.mediaPlan),
         durationMonths: durationForLines(project.mediaPlan),
+        startDate: project.mediaPlan.map((l) => l.startDate).sort()[0],
       },
       "user",
     );
@@ -133,4 +136,15 @@ export async function payAction(form: FormData) {
     back(`/orders/${orderId}`, err instanceof Error ? err.message : String(err));
   }
   redirect(url);
+}
+
+// Runs the same release checks the webhook runs. Useful when a release was blocked and fixed,
+// or for orders paid before the release service existed. It cannot bypass any check.
+export async function releaseAction(form: FormData) {
+  const orderId = str(form, "orderId");
+  const db = getDb();
+  const result = releaseOrder(db, orderId);
+  if (!result.ok) back(`/orders/${orderId}`, `Release blocked: ${result.failures.join("; ")}`);
+  await ensureCertificate(db, result.licence.id);
+  back(`/orders/${orderId}`);
 }

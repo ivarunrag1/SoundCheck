@@ -4,8 +4,8 @@ import { getComposer, getDb, getTrack } from "@/lib/db";
 import { checkBillable, getOrder, listMessages, listOrdersForProject, quoteForOrder } from "@/lib/orders";
 import { dollars, PRICE_TABLE } from "@/lib/pricing";
 import { getProject } from "@/lib/projects";
-import { acceptOrderAction, negotiateAction } from "../../actions";
-import { SubmitButton } from "../../components";
+import { acceptOrderAction, negotiateAction, payAction } from "../../actions";
+import { PaymentWatcher, SubmitButton } from "../../components";
 
 export const dynamic = "force-dynamic";
 
@@ -14,10 +14,10 @@ export default async function OrderPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; checkout?: string }>;
 }) {
   const { id } = await params;
-  const { error } = await searchParams;
+  const { error, checkout } = await searchParams;
   const db = getDb();
   const order = getOrder(db, id);
   if (!order) notFound();
@@ -169,9 +169,25 @@ export default async function OrderPage({
 
       {order.status === "accepted" && (
         <section className="panel">
-          <h3>Ready for payment</h3>
-          {billable.ok ? (
-            <p className="ok">All billing checks pass. Payment with Stripe Checkout comes in step 2.</p>
+          <h3>Payment</h3>
+          {checkout === "success" ? (
+            <PaymentWatcher />
+          ) : billable.ok ? (
+            <>
+              {checkout === "cancelled" && <p className="muted">Checkout was cancelled. You have not been charged.</p>}
+              <p>
+                You approved {dollars(order.priceCents!)} for these terms. You pay by card on Stripe&apos;s secure page; the order is
+                marked paid only when Stripe confirms the payment to us.
+              </p>
+              <form action={payAction}>
+                <input type="hidden" name="orderId" value={order.id} />
+                <SubmitButton pendingText="Opening Stripe Checkout…">Pay {dollars(order.priceCents!)} by card</SubmitButton>
+              </form>
+              <p className="muted small">
+                Stripe sandbox: use test card 4242 4242 4242 4242, any future date, any CVC. International cards need 3D Secure, so a
+                test authentication screen appears; choose Complete.
+              </p>
+            </>
           ) : (
             <ul className="error">
               {billable.problems.map((p) => (
@@ -179,6 +195,19 @@ export default async function OrderPage({
               ))}
             </ul>
           )}
+        </section>
+      )}
+
+      {(order.status === "paid" || order.status === "released") && (
+        <section className="panel">
+          <h3>Paid</h3>
+          <p className="ok">
+            Stripe confirmed {dollars(order.amountPaidCents ?? order.priceCents!)} on {new Date(order.paidAt!).toLocaleString()}.
+          </p>
+          <p className="muted small">
+            Payment {order.stripePaymentIntentId} · Checkout session {order.stripeCheckoutSessionId}
+          </p>
+          {order.status === "paid" && <p className="muted">The track and licence certificate are released in step 3.</p>}
         </section>
       )}
 

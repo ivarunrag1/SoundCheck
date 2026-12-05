@@ -11,7 +11,24 @@ export function openDb(file: string): DB {
   const db = new Database(file);
   db.pragma("journal_mode = WAL");
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+// Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS skips existing tables,
+// so add any missing column here.
+const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
+  ["orders", "stripe_customer_id", "TEXT"],
+  ["orders", "stripe_payment_intent_id", "TEXT"],
+  ["orders", "amount_paid_cents", "INTEGER"],
+  ["orders", "currency_paid", "TEXT"],
+];
+
+function migrate(db: Database.Database): void {
+  for (const [table, column, definition] of ADDED_COLUMNS) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
 }
 
 let shared: DB | null = null;

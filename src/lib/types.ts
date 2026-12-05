@@ -87,6 +87,10 @@ export interface Order {
   termsLockedAt: string | null;
   buyerApprovedAt: string | null;
   stripeCheckoutSessionId: string | null;
+  stripeCustomerId: string | null;
+  stripePaymentIntentId: string | null;
+  amountPaidCents: number | null; // as reported by the verified webhook
+  currencyPaid: string | null;
   paidAt: string | null;
   createdAt: string;
   updatedAt: string;

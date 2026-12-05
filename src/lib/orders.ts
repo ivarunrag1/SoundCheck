@@ -31,6 +31,10 @@ interface OrderRow {
   terms_locked_at: string | null;
   buyer_approved_at: string | null;
   stripe_checkout_session_id: string | null;
+  stripe_customer_id: string | null;
+  stripe_payment_intent_id: string | null;
+  amount_paid_cents: number | null;
+  currency_paid: string | null;
   paid_at: string | null;
   created_at: string;
   updated_at: string;
@@ -59,6 +63,10 @@ function fromRow(r: OrderRow): Order {
     termsLockedAt: r.terms_locked_at,
     buyerApprovedAt: r.buyer_approved_at,
     stripeCheckoutSessionId: r.stripe_checkout_session_id,
+    stripeCustomerId: r.stripe_customer_id,
+    stripePaymentIntentId: r.stripe_payment_intent_id,
+    amountPaidCents: r.amount_paid_cents,
+    currencyPaid: r.currency_paid,
     paidAt: r.paid_at,
     createdAt: r.created_at,
     updatedAt: r.updated_at,

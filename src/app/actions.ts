@@ -8,7 +8,9 @@ import { getDb } from "@/lib/db";
 import { runDiscovery } from "@/lib/agents/discovery";
 import { runNegotiationTurn } from "@/lib/agents/negotiation";
 import { agentErrorMessage } from "@/lib/agents/runtime";
+import { startCheckout } from "@/lib/billing";
 import { acceptOrder, createDraftOrder } from "@/lib/orders";
+import { appUrl, getStripe } from "@/lib/stripe";
 import { confirmMediaPlan, createProject, getProject, setVideoPath } from "@/lib/projects";
 import { durationForLines, usesFromLines } from "@/lib/rules";
 import type { MediaPlanLine } from "@/lib/types";
@@ -120,4 +122,15 @@ export async function acceptOrderAction(form: FormData) {
     back(`/orders/${orderId}`, err instanceof Error ? err.message : String(err));
   }
   back(`/orders/${orderId}`);
+}
+
+export async function payAction(form: FormData) {
+  const orderId = str(form, "orderId");
+  let url: string;
+  try {
+    url = await startCheckout(getDb(), getStripe(), orderId, appUrl());
+  } catch (err) {
+    back(`/orders/${orderId}`, err instanceof Error ? err.message : String(err));
+  }
+  redirect(url);
 }

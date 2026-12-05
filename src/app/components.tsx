@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useFormStatus } from "react-dom";
 import type { Channel, MediaPlanLine } from "@/lib/types";
 
@@ -90,5 +91,26 @@ export function UsesEditor({ projectId, initial, action }: { projectId: string; 
         <SubmitButton>Confirm uses</SubmitButton>
       </div>
     </form>
+  );
+}
+
+// After Checkout, the order is paid only when the verified webhook arrives. Refresh until it does.
+export function PaymentWatcher({ seconds = 60 }: { seconds?: number }) {
+  const router = useRouter();
+  const [left, setLeft] = useState(seconds);
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = setTimeout(() => {
+      setLeft(left - 2);
+      router.refresh();
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [left, router]);
+  return left > 0 ? (
+    <p className="notice">Payment submitted. Waiting for Stripe to confirm it…</p>
+  ) : (
+    <p className="error">
+      Stripe has not confirmed the payment yet. Check that <code>stripe listen</code> is running, then reload this page.
+    </p>
   );
 }

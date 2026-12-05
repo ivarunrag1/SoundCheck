@@ -131,6 +131,12 @@ describe("checkout.session.completed", () => {
     expect(deliver(db, { ...completedEvent(order.id, order.termsHash!), livemode: true }).outcome).toBe("rejected");
   });
 
+  it("handles an expired session for an order it does not know without failing", () => {
+    const { db } = acceptedOrder();
+    const event = { id: "evt_expired_unknown", object: "event", type: "checkout.session.expired", livemode: false, data: { object: { id: "cs_gone", object: "checkout.session", metadata: { order_id: "ord_elsewhere" } } } };
+    expect(deliver(db, event).outcome).toBe("ignored");
+  });
+
   it("ignores sessions with no order id", () => {
     const { db } = acceptedOrder();
     const r = deliver(db, completedEvent("", "", { metadata: {}, client_reference_id: null }));

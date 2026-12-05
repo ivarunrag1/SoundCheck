@@ -42,9 +42,13 @@ export function handleStripeEvent(db: DB, event: Stripe.Event): EventOutcome {
       case "customer.subscription.updated":
       case "customer.subscription.deleted":
         return onSubscriptionChanged(db, event.data.object);
-      case "checkout.session.expired":
-        logEvent(db, event.data.object.metadata?.order_id ?? null, "checkout_expired", { sessionId: event.data.object.id });
+      case "checkout.session.expired": {
+        // The session may belong to an order this database does not have; log it unlinked rather than fail.
+        const orderId = event.data.object.metadata?.order_id;
+        const known = orderId && getOrder(db, orderId) ? orderId : null;
+        logEvent(db, known, "checkout_expired", { sessionId: event.data.object.id, orderId: orderId ?? null });
         return { outcome: "ignored", reason: "session expired" };
+      }
       default:
         return { outcome: "ignored", reason: `unhandled event type ${event.type}` };
     }

@@ -43,7 +43,7 @@ export async function buildCertificate(db: DB, licenceId: string): Promise<Uint8
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Licence certificate ${licence.id}`);
   pdf.setSubject(`Music synchronisation licence for ${track.title}`);
-  pdf.setCreator("Licence Check");
+  pdf.setCreator("SoundCheck");
   const page = pdf.addPage([595.28, 841.89]); // A4
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -84,7 +84,7 @@ export async function buildCertificate(db: DB, licenceId: string): Promise<Uint8
   };
 
   page.drawRectangle({ x: 0, y: 841.89 - 8, width: 595.28, height: 8, color: accent });
-  text("LICENCE CHECK", { font: bold, size: 9, color: accent });
+  text("SOUNDCHECK", { font: bold, size: 9, color: accent });
   y -= 26;
   text("Music Synchronisation Licence", { font: bold, size: 22 });
   y -= 18;
@@ -134,7 +134,7 @@ export async function buildCertificate(db: DB, licenceId: string): Promise<Uint8
 
   const notes = [
     "This licence covers only the uses, territories and period listed above. Any other use needs a new licence.",
-    "The uses were confirmed by the licensee from the media plan they supplied. Licence Check cannot see where the video is later published.",
+    "The uses were confirmed by the licensee from the media plan they supplied. SoundCheck cannot see where the video is later published.",
     `Verify this licence at ${process.env.APP_URL ?? "http://localhost:4242"}/licences/${licence.id}`,
   ];
   for (const n of notes) {

@@ -1,4 +1,4 @@
-# Licence Check
+# SoundCheck
 
 Checks that an agency's music licence covers its campaign before publishing, and fixes any gap in one payment. The full brief and build rules are in `CLAUDE.md`.
 

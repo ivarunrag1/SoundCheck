@@ -7,7 +7,7 @@ const righteous = Righteous({ weight: "400", subsets: ["latin"], variable: "--fo
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans" });
 
 export const metadata: Metadata = {
-  title: "Licence Check",
+  title: "SoundCheck",
   description: "Check that your music licence covers the campaign before you publish.",
 };
 
@@ -16,7 +16,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${righteous.variable} ${dmSans.variable}`}>
       <body>
         <header className="site-header">
-          <Link href="/" className="brand" aria-label="Licence Check home">
+          <Link href="/" className="brand" aria-label="SoundCheck home">
             <span className="eq" aria-hidden="true">
               <span />
               <span />
@@ -24,7 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <span />
               <span />
             </span>
-            <span className="brand-name">Licence Check</span>
+            <span className="brand-name">SoundCheck</span>
           </Link>
           <nav>
             <Link href="/">Campaigns</Link>

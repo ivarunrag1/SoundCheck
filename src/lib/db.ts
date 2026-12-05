@@ -32,6 +32,23 @@ export function listComposers(db: DB): Composer[] {
   return rows.map((r) => ({ id: r.id, name: r.name, city: r.city, permission: JSON.parse(r.permission_json) }));
 }
 
+export function getComposer(db: DB, id: string): Composer | null {
+  return listComposers(db).find((c) => c.id === id) ?? null;
+}
+
+export function getTrack(db: DB, id: string): Track | null {
+  return listTracks(db).find((t) => t.id === id) ?? null;
+}
+
+export function logEvent(db: DB, orderId: string | null, kind: string, detail: unknown): void {
+  db.prepare("INSERT INTO event_log (order_id, kind, detail_json, created_at) VALUES (?, ?, ?, ?)").run(
+    orderId,
+    kind,
+    JSON.stringify(detail),
+    new Date().toISOString(),
+  );
+}
+
 export function listTracks(db: DB): Track[] {
   const rows = db.prepare("SELECT * FROM tracks ORDER BY title").all() as {
     id: string;

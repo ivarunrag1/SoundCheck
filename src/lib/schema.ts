@@ -22,12 +22,18 @@ CREATE TABLE IF NOT EXISTS tracks (
   file_path TEXT NOT NULL
 );
 
+-- media_plan_text is what the user pasted; media_plan_json holds the uses the user confirmed.
+-- discovery_json holds the discovery agent's latest proposal (uses and shortlist), unconfirmed.
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  agency_name TEXT NOT NULL,
   brief TEXT NOT NULL,
   video_path TEXT,
+  media_plan_text TEXT NOT NULL DEFAULT '',
   media_plan_json TEXT NOT NULL DEFAULT '[]',
+  media_plan_confirmed_at TEXT,
+  discovery_json TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -85,6 +91,15 @@ CREATE TABLE IF NOT EXISTS event_log (
   order_id TEXT REFERENCES orders(id),
   kind TEXT NOT NULL,
   detail_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- What the buyer and the negotiation agent said, for display. Agents hand over through the order record, not this.
+CREATE TABLE IF NOT EXISTS negotiation_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id TEXT NOT NULL REFERENCES orders(id),
+  role TEXT NOT NULL CHECK (role IN ('buyer', 'agent')),
+  content TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
 

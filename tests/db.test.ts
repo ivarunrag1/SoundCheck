@@ -7,7 +7,7 @@ describe("schema", () => {
     const now = new Date().toISOString();
     db.prepare("INSERT INTO composers VALUES ('c1', 'C', 'X', '{}')").run();
     db.prepare("INSERT INTO tracks VALUES ('t1', 'c1', 'T', 'calm', '[]', 60, 20, 'f.wav')").run();
-    db.prepare("INSERT INTO projects (id, name, brief, created_at) VALUES ('p1', 'P', 'B', ?)").run(now);
+    db.prepare("INSERT INTO projects (id, name, agency_name, brief, created_at) VALUES ('p1', 'P', 'A', 'B', ?)").run(now);
     db.prepare(
       `INSERT INTO orders (id, project_id, track_id, kind, status, uses_json, duration_months, created_at, updated_at)
        VALUES ('o1', 'p1', 't1', 'one_off', 'paid', '[]', 12, ?, ?)`,

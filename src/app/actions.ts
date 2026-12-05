@@ -1,0 +1,123 @@
+"use server";
+
+import fs from "node:fs";
+import path from "node:path";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { getDb } from "@/lib/db";
+import { runDiscovery } from "@/lib/agents/discovery";
+import { runNegotiationTurn } from "@/lib/agents/negotiation";
+import { agentErrorMessage } from "@/lib/agents/runtime";
+import { acceptOrder, createDraftOrder } from "@/lib/orders";
+import { confirmMediaPlan, createProject, getProject, setVideoPath } from "@/lib/projects";
+import { durationForLines, usesFromLines } from "@/lib/rules";
+import type { MediaPlanLine } from "@/lib/types";
+
+function str(form: FormData, key: string): string {
+  const v = form.get(key);
+  return typeof v === "string" ? v : "";
+}
+
+function back(pathname: string, error?: string): never {
+  redirect(error ? `${pathname}?error=${encodeURIComponent(error)}` : pathname);
+}
+
+export async function createProjectAction(form: FormData) {
+  const db = getDb();
+  let id: string;
+  try {
+    const project = createProject(db, {
+      name: str(form, "name"),
+      agencyName: str(form, "agencyName"),
+      brief: str(form, "brief"),
+      mediaPlanText: str(form, "mediaPlanText"),
+    });
+    id = project.id;
+    const video = form.get("video");
+    if (video instanceof File && video.size > 0) {
+      const dir = path.join(process.cwd(), "storage", "videos");
+      fs.mkdirSync(dir, { recursive: true });
+      const safeName = `${id}-${path.basename(video.name).replace(/[^\w.-]/g, "_")}`;
+      fs.writeFileSync(path.join(dir, safeName), Buffer.from(await video.arrayBuffer()));
+      setVideoPath(db, id, `storage/videos/${safeName}`);
+    }
+  } catch (err) {
+    back("/projects/new", err instanceof Error ? err.message : String(err));
+  }
+  redirect(`/projects/${id}`);
+}
+
+export async function runDiscoveryAction(form: FormData) {
+  const projectId = str(form, "projectId");
+  try {
+    await runDiscovery(projectId);
+  } catch (err) {
+    back(`/projects/${projectId}`, agentErrorMessage(err));
+  }
+  revalidatePath(`/projects/${projectId}`);
+  back(`/projects/${projectId}`);
+}
+
+export async function confirmUsesAction(form: FormData) {
+  const projectId = str(form, "projectId");
+  try {
+    const lines = JSON.parse(str(form, "lines")) as MediaPlanLine[];
+    confirmMediaPlan(getDb(), projectId, lines);
+  } catch (err) {
+    back(`/projects/${projectId}`, err instanceof Error ? err.message : String(err));
+  }
+  back(`/projects/${projectId}`);
+}
+
+export async function requestLicenceAction(form: FormData) {
+  const db = getDb();
+  const projectId = str(form, "projectId");
+  let orderId: string;
+  try {
+    const project = getProject(db, projectId);
+    if (!project) throw new Error("Project not found");
+    if (!project.mediaPlanConfirmedAt) throw new Error("Confirm the list of uses first");
+    const order = createDraftOrder(
+      db,
+      {
+        projectId,
+        trackId: str(form, "trackId"),
+        uses: usesFromLines(project.mediaPlan),
+        durationMonths: durationForLines(project.mediaPlan),
+      },
+      "user",
+    );
+    orderId = order.id;
+  } catch (err) {
+    back(`/projects/${projectId}`, err instanceof Error ? err.message : String(err));
+  }
+  redirect(`/orders/${orderId}`);
+}
+
+export async function negotiateAction(form: FormData) {
+  const orderId = str(form, "orderId");
+  try {
+    await runNegotiationTurn(orderId, str(form, "message"));
+  } catch (err) {
+    back(`/orders/${orderId}`, agentErrorMessage(err));
+  }
+  revalidatePath(`/orders/${orderId}`);
+  back(`/orders/${orderId}`);
+}
+
+export async function acceptOrderAction(form: FormData) {
+  const orderId = str(form, "orderId");
+  try {
+    if (form.get("approve") !== "on") throw new Error("Tick the box to approve the price and terms");
+    acceptOrder(getDb(), orderId, str(form, "buyerName"), {
+      line1: str(form, "line1"),
+      line2: str(form, "line2") || undefined,
+      city: str(form, "city"),
+      postalCode: str(form, "postalCode") || undefined,
+      country: str(form, "country").trim().toUpperCase(),
+    });
+  } catch (err) {
+    back(`/orders/${orderId}`, err instanceof Error ? err.message : String(err));
+  }
+  back(`/orders/${orderId}`);
+}

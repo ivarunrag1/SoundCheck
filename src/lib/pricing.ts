@@ -12,7 +12,7 @@ export interface ChannelPrice {
   requiresHuman: boolean;
 }
 
-// Base, floor and ceiling are for one country and 12 months.
+// Base, floor and ceiling are for one country and up to 3 months.
 export const PRICE_TABLE: Record<Channel, ChannelPrice> = {
   youtube_ad: { label: "YouTube ad", baseCents: 4900, floorCents: 3900, ceilingCents: 9900, requiresHuman: false },
   social_ad: { label: "Social ad (Meta, TikTok)", baseCents: 4900, floorCents: 3900, ceilingCents: 9900, requiresHuman: false },
@@ -25,7 +25,7 @@ export const PRICE_TABLE: Record<Channel, ChannelPrice> = {
 export const TERRITORY_MULTIPLIER = { country: 1, EU: 2, WORLD: 3.5 } as const;
 
 // Longer duration costs more.
-export const DURATION_MULTIPLIER: Record<DurationMonths, number> = { 3: 0.6, 6: 0.8, 12: 1, 24: 1.6 };
+export const DURATION_MULTIPLIER: Record<DurationMonths, number> = { 3: 1, 6: 1.25, 12: 1.6, 24: 2.4 };
 
 export const MAX_REPEAT_DISCOUNT_PCT = 15;
 

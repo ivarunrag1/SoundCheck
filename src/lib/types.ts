@@ -109,11 +109,24 @@ export interface MediaPlanLine {
   endDate: string; // YYYY-MM-DD
 }
 
+// What the discovery agent proposed. Nothing here is used until the user confirms it.
+export interface DiscoveryResult {
+  proposedLines: MediaPlanLine[];
+  notes: string[]; // media plan items it could not map to a licensable use
+  shortlist: { trackId: string; reason: string }[];
+  summary: string;
+  ranAt: string;
+}
+
 export interface Project {
   id: string;
   name: string;
+  agencyName: string;
   brief: string;
   videoPath: string | null;
-  mediaPlan: MediaPlanLine[];
+  mediaPlanText: string;
+  mediaPlan: MediaPlanLine[]; // confirmed by the user
+  mediaPlanConfirmedAt: string | null;
+  discovery: DiscoveryResult | null;
   createdAt: string;
 }
